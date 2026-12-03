@@ -25,6 +25,10 @@ function drawPage(g, p, ctx, logo) {
   g.fillStyle = bg; g.fillRect(0, 0, W, H);
   // header
   g.fillStyle = '#FFFFFF';
+  if (p.qr) { const m = p.qr.m, n = m.length, s = mm(27), q = s / (n + 4), x0 = mm(12), y0 = mm(10);   // 2.9: the QR code at the top left
+    g.fillStyle = '#FFFFFF'; rr(g, x0 - mm(1), y0 - mm(1), s + mm(2), s + mm(2), mm(2)); g.fill(); g.fillStyle = '#111111';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (m[r][c]) g.fillRect(x0 + (c + 2) * q, y0 + (r + 2) * q, q + 0.6, q + 0.6);
+    g.fillStyle = '#FFFFFF'; g.font = F(2.6, false); g.textAlign = 'center'; g.fillText('امسح للتحقق', x0 + s / 2, y0 + s + mm(3.4)); }
   if (logo) { const s = mm(30), r = logo.width / logo.height; const w = r >= 1 ? s : s * r, h = r >= 1 ? s / r : s; g.drawImage(logo, W - mm(12) - w, mm(10) + (s - h) / 2, w, h); }
   let y = mm(11);
   if (ar.basmala) { g.font = F(4.2, true); g.textAlign = 'center'; g.fillText('بسم الله الرحمن الرحيم', W / 2, y); y += mm(6); }
@@ -52,14 +56,17 @@ function drawPage(g, p, ctx, logo) {
   g.fillStyle = '#1F2A44'; fit(g, p.cls.name, ix + iw * 0.45 - lw2 - mm(2), yy + mm(5.5), iw * 0.4, 4.2, true, 'right');
   yy += mm(17);
   // the table: subject · full mark · pass mark · student's mark (right to left)
-  const rows = p.result.rows, R = p.result, tw = iw * 0.86, tx = ix + (iw - tw) / 2;
-  const cols = [0.31, 0.23, 0.23, 0.23].map(f => f * tw); const colX = []; { let x = tx + tw; for (const w of cols) { x -= w; colX.push(x); } }
-  const avail = cy + ch - mm(52) - yy, n = rows.length + 2, rh = Math.min(mm(17), avail / n), hh = Math.min(mm(14), rh * 0.95);
+  const rows = p.result.rows, R = p.result, CW = rows.some(r => r.cw && r.cw.result), tw = iw * (CW ? 0.96 : 0.86), tx = ix + (iw - tw) / 2;
+  // 2.7: with coursework on the report, two more columns: the coursework and the final exam, before the student's mark
+  const cols = (CW ? [0.24, 0.13, 0.13, 0.16, 0.17, 0.17] : [0.31, 0.23, 0.23, 0.23]).map(f => f * tw); const colX = []; { let x = tx + tw; for (const w of cols) { x -= w; colX.push(x); } }
+  const S = cols.length - 1;   // the student's mark
+  const rmks = (p.remarks || []).filter(x => x.text), rmH = rmks.length ? rmks.length * mm(9.5) + mm(4) : 0;
+  const avail = cy + ch - mm(52) - yy - rmH, n = rows.length + 2, rh = Math.min(mm(17), avail / n), hh = Math.min(mm(14), rh * 0.95);
   const big = Math.min(9, rh / MM * 0.55), small = Math.min(4, rh / MM * 0.3);
   const cell = (i, y0, h, fill) => { g.fillStyle = fill; g.fillRect(colX[i], y0, cols[i], h); g.strokeStyle = '#FFFFFF'; g.lineWidth = mm(0.5); g.strokeRect(colX[i], y0, cols[i], h); };
   // header row
   const H1 = mix(C, 0.12);
-  ['المادة', 'الدرجة الكاملة', 'درجة النجاح', 'درجة الطالب'].forEach((h, i) => { cell(i, yy, hh, H1); g.fillStyle = '#FFFFFF'; fit(g, h, colX[i] + cols[i] / 2, yy + hh / 2, cols[i] - mm(4), 3.8, true);
+  (CW ? ['المادة', 'الدرجة الكاملة', 'درجة النجاح', 'أعمال السنة', 'الامتحان النهائي', 'درجة الطالب'] : ['المادة', 'الدرجة الكاملة', 'درجة النجاح', 'درجة الطالب']).forEach((h, i) => { cell(i, yy, hh, H1); g.fillStyle = '#FFFFFF'; fit(g, h, colX[i] + cols[i] / 2, yy + hh / 2, cols[i] - mm(4), 3.8, true);
     g.font = F(3.8, true); const w = Math.min(g.measureText(h).width, cols[i] - mm(4)); g.fillRect(colX[i] + cols[i] / 2 - w / 2, yy + hh / 2 + mm(2.6), w, mm(0.35)); });
   yy += hh;
   rows.forEach((r, k) => {
@@ -68,23 +75,38 @@ function drawPage(g, p, ctx, logo) {
     if (r.kind === 'grade') {
       g.fillStyle = fill; g.fillRect(colX[2], yy, cols[1] + cols[2], rh); g.strokeStyle = '#FFFFFF'; g.strokeRect(colX[2], yy, cols[1] + cols[2], rh);
       g.fillStyle = '#1F2A44'; fit(g, 'تقدير', colX[2] + (cols[1] + cols[2]) / 2, yy + rh / 2, cols[1] + cols[2] - mm(4), big * 0.8, false);
-      cell(3, yy, rh, fill); g.fillStyle = '#1F2A44'; fit(g, r.abs ? 'غائب' : (r.word || ''), colX[3] + cols[3] / 2, yy + rh / 2, cols[3] - mm(4), big * 0.8, true);
+      for (let i = 3; i < S; i++) { cell(i, yy, rh, fill); g.fillStyle = '#8892A6'; fit(g, '—', colX[i] + cols[i] / 2, yy + rh / 2, cols[i] - mm(4), big * 0.7, false); }
+      cell(S, yy, rh, fill); g.fillStyle = '#1F2A44'; fit(g, r.abs ? 'غائب' : (r.word || ''), colX[S] + cols[S] / 2, yy + rh / 2, cols[S] - mm(4), big * 0.8, true);
     } else {
-      cell(1, yy, rh, fill); cell(2, yy, rh, fill); cell(3, yy, rh, fill);
+      for (let i = 1; i <= S; i++) cell(i, yy, rh, fill);
       g.fillStyle = '#1F2A44'; fit(g, num(r.max), colX[1] + cols[1] / 2, yy + rh / 2, cols[1] - mm(4), big, false); fit(g, num(r.min), colX[2] + cols[2] / 2, yy + rh / 2, cols[2] - mm(4), big, false);
-      g.fillStyle = r.fail ? '#C62828' : '#1F2A44'; fit(g, r.abs ? 'غ' : r.value == null ? '' : num(r.value), colX[3] + cols[3] / 2, yy + rh / 2, cols[3] - mm(4), big, r.fail);
+      if (CW) { const showCw = r.cw && r.cw.result;
+        cell(3, yy, rh, showCw ? '#FFF3DC' : fill); g.fillStyle = showCw ? '#7A5310' : '#8892A6'; fit(g, showCw ? (r.cw.score == null ? '' : num(r.cw.score)) : '—', colX[3] + cols[3] / 2, yy + rh / 2, cols[3] - mm(4), showCw ? big * 0.9 : big * 0.7, false);
+        g.fillStyle = '#1F2A44'; fit(g, r.abs ? 'غ' : r.cw ? (r.exam == null ? '' : num(r.exam)) : r.value == null ? '' : num(r.value), colX[4] + cols[4] / 2, yy + rh / 2, cols[4] - mm(4), big * 0.9, false); }
+      g.fillStyle = r.fail ? '#C62828' : '#1F2A44'; fit(g, r.abs ? 'غ' : r.value == null ? '' : num(r.value), colX[S] + cols[S] / 2, yy + rh / 2, cols[S] - mm(4), big, r.fail);
     }
     yy += rh;
   });
   // total
   cell(0, yy, rh, mix(C, 0.3)); g.fillStyle = '#FFFFFF'; fit(g, 'المجموع', colX[0] + cols[0] / 2, yy + rh / 2, cols[0] - mm(4), small, true);
-  [R.total.max, R.total.min, R.total.got].forEach((v, i) => { cell(i + 1, yy, rh, mix(C, 0.7)); g.fillStyle = i === 2 && R.total.fail ? '#C62828' : '#1F2A44'; fit(g, num(v), colX[i + 1] + cols[i + 1] / 2, yy + rh / 2, cols[i + 1] - mm(4), big, i === 2); });
+  if (CW) { g.fillStyle = mix(C, 0.7); g.fillRect(colX[4], yy, cols[3] + cols[4], rh); g.strokeStyle = '#FFFFFF'; g.lineWidth = mm(0.5); g.strokeRect(colX[4], yy, cols[3] + cols[4], rh); }
+  [[1, R.total.max], [2, R.total.min], [S, R.total.got]].forEach(([i, v]) => { cell(i, yy, rh, mix(C, 0.7)); g.fillStyle = i === S && R.total.fail ? '#C62828' : '#1F2A44'; fit(g, num(v), colX[i] + cols[i] / 2, yy + rh / 2, cols[i] - mm(4), big, i === S); });
   yy += rh + mm(9);
   // overall grade
-  const gw = mm(80), gx = W / 2 - gw / 2, gh = mm(9);
+  const gw = mm(80), gx = W / 2 - gw / 2 + (p.rank ? mm(42) : 0), gh = mm(9);
+  if (p.rank) { const rx = W / 2 - mm(42) - gw / 2;   // 2.9: the rank in the class, beside the grade
+    g.fillStyle = mix(C, 0.15); g.fillRect(rx + gw / 2, yy, gw / 2, gh); g.fillStyle = '#FFFFFF'; fit(g, 'الترتيب في الفصل', rx + gw * 0.75, yy + gh / 2, gw / 2 - mm(4), 3.6, true);
+    g.fillStyle = '#E8EEF8'; g.fillRect(rx, yy, gw / 2, gh); g.strokeStyle = dark(C, 0.2); g.lineWidth = mm(0.4); g.strokeRect(rx, yy, gw, gh);
+    g.fillStyle = '#1F2A44'; fit(g, digits(p.rank.r + ' من ' + p.rank.of), rx + gw / 4, yy + gh / 2, gw / 2 - mm(4), 4.2, true); }
   g.fillStyle = mix(C, 0.15); g.fillRect(gx + gw / 2, yy, gw / 2, gh); g.fillStyle = '#FFFFFF'; fit(g, 'التقدير', gx + gw * 0.75, yy + gh / 2, gw / 2 - mm(4), 3.8, true);
   g.fillStyle = '#E8EEF8'; g.fillRect(gx, yy, gw / 2, gh); g.strokeStyle = dark(C, 0.2); g.lineWidth = mm(0.4); g.strokeRect(gx, yy, gw, gh);
   g.fillStyle = R.total.fail ? '#C62828' : '#1F2A44'; fit(g, R.total.label || '', gx + gw / 4, yy + gh / 2, gw / 2 - mm(4), 4.2, true);
+  // 2.7: remarks (behaviour…): a label and what the class teacher wrote
+  yy += gh + mm(5);
+  for (const x of rmks) { const bw = tw, bx = tx, bh = mm(8);
+    g.fillStyle = mix(C, 0.15); g.fillRect(bx + bw - mm(34), yy, mm(34), bh); g.fillStyle = '#FFFFFF'; fit(g, x.name, bx + bw - mm(17), yy + bh / 2, mm(31), 3.6, true);
+    g.fillStyle = '#F3F6FB'; g.fillRect(bx, yy, bw - mm(34), bh); g.strokeStyle = dark(C, 0.2); g.lineWidth = mm(0.35); g.strokeRect(bx, yy, bw, bh);
+    g.fillStyle = '#1F2A44'; fit(g, digits(x.text), bx + bw - mm(37), yy + bh / 2, bw - mm(40), 3.8, false, 'right'); yy += bh + mm(1.5); }
   // signatures: label boxes with an empty box beside each (signed by hand)
   const sy = cy + ch - mm(22), signs = ar.signs.length ? ar.signs : ['مشرف الصف', 'مدير المرحلة', 'مدير المدرسة'], sw = iw / signs.length, sh = mm(8);
   signs.forEach((s, i) => { const x0 = ix + iw - sw * (i + 1); const lw = sw * 0.45;

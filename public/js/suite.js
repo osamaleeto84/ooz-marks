@@ -8,7 +8,7 @@ window.OozSuiteInit = function (H) {
   const { D, t, E, ic, api, render, $, $$, run, toast, N, go, dialog } = H, S = window.OozSchoolSync;
   const X = () => S.TEXT[D.cfg.lang === 'en' ? 'en' : 'ar'];
   const st = { include: { school: true, classes: true, subjects: true, teachers: true, students: true, results: false }, file: null, err: '', plan: null, answers: [], raw: null, result: null };
-  const STAGE_AR = { primary: 'الابتدائية', lower: 'المتوسطة', secondary: 'الثانوية' }, STAGE_EN = { primary: 'Primary', lower: 'Lower Secondary', secondary: 'Secondary' };
+  const STAGE_AR = { kg: 'رياض الأطفال', primary: 'الابتدائية', lower: 'المتوسطة', secondary: 'الثانوية' }, STAGE_EN = { kg: 'Early Years', primary: 'Primary', lower: 'Lower Secondary', secondary: 'Secondary' };
 
   // ---- the school as the shared file sees it ----
   async function raw(results) { return api('suiteExport', { results: !!results }); }
@@ -46,7 +46,7 @@ window.OozSuiteInit = function (H) {
   const AR_RX = /[؀-ۿ]/;
   function stageOf(file, c) {   // Ooz Marks keeps three stages per section; guess them from the file's stage and the class name
     const s = (file.stages || []).find(x => x.uid === c.stage), words = S.norm(((s && (s.name + ' ' + (s.nameEn || ''))) || '') + ' ' + c.name);
-    let stage = /ابتدا|primary|elementary|اساس/.test(words) ? 'primary' : /متوسط|اعداد|lower|middle|intermediate/.test(words) ? 'lower' : /ثانو|secondary|high/.test(words) ? 'secondary' : '';
+    let stage = /روض|رياض|تمهيد|kg|kindergarten|nursery|early years|reception/.test(words) ? 'kg' : /ابتدا|primary|elementary|اساس/.test(words) ? 'primary' : /متوسط|اعداد|lower|middle|intermediate/.test(words) ? 'lower' : /ثانو|secondary|high/.test(words) ? 'secondary' : '';
     if (!stage) { const n = +((/\d+/.exec(c.name) || [])[0] || 0), ord = ['الاول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر'].findIndex(w => S.norm(c.name).includes(w)) + 1;
       const g = n || ord; stage = g >= 10 ? 'secondary' : g >= 7 ? 'lower' : 'primary'; }
     const section = s && ['ar', 'en'].includes(s.section) ? s.section : AR_RX.test(c.name) ? 'ar' : 'en';

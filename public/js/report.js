@@ -19,7 +19,13 @@ async function imageOf(doc, dataUrl) {
     return /^data:image\/png/.test(dataUrl) ? await doc.embedPng(bytes) : /^data:image\/jpe?g/.test(dataUrl) ? await doc.embedJpg(bytes) : null;
   } catch (e) { return null; }
 }
-/* pages: [{ student, cls, result (OozCalc.student), comment }]; ctx: { settings, logo, term } */
+// 2.9: a QR code (a matrix of dark modules) drawn as small squares, with its white margin
+function qrAt(page, rgb, m, x, y, size) {
+  const n = m.length, q = size / (n + 4);
+  page.drawRectangle({ x, y, width: size, height: size, color: rgb(1, 1, 1) });
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (m[r][c]) page.drawRectangle({ x: x + (c + 2) * q, y: y + size - (r + 3) * q, width: q + 0.05, height: q + 0.05, color: rgb(0, 0, 0) });
+}
+/* pages: [{ student, cls, result (OozCalc.student), comment, qr?, rank? }]; ctx: { settings, logo, term } */
 async function build(pages, ctx) {
   const { PDFDocument, StandardFonts, rgb } = deps();
   const doc = await PDFDocument.create();
@@ -36,9 +42,11 @@ async function build(pages, ctx) {
     // header
     const hh = 80; box(M, y - hh, W, hh);
     if (logo) { const s = Math.min(120 / logo.width, 64 / logo.height); page.drawImage(logo, { x: M + 10, y: y - hh / 2 - logo.height * s / 2, width: logo.width * s, height: logo.height * s }); }
-    const cx = M + 140 + (W - 140) / 2, dept = (st.departments || {})[pg.cls.stage] || '';
+    const qw = pg.qr ? 72 : 0;   // 2.9: the QR code at the header's right
+    const cx = M + 140 + (W - 140 - qw) / 2, dept = (st.departments || {})[pg.cls.stage] || '';
     const lines = [st.schoolName, dept, st.curriculum].filter(Boolean);
-    lines.forEach((l, i) => { let size = 17; while (F.b.widthOfTextAtSize(clean(F.b, l), size) > W - 160 && size > 10) size -= 0.5; text(l, cx, y - 24 - i * 21 + (3 - lines.length) * 10, size, F.b, { align: 'center' }); });
+    if (pg.qr) qrAt(page, rgb, pg.qr.m, M + W - 70, y - hh + 8, 64);
+    lines.forEach((l, i) => { let size = 17; while (F.b.widthOfTextAtSize(clean(F.b, l), size) > W - 160 - qw && size > 10) size -= 0.5; text(l, cx, y - 24 - i * 21 + (3 - lines.length) * 10, size, F.b, { align: 'center' }); });
     y -= hh;
     const title = (ctx.term.name + ' REPORT CARD FOR THE ACADEMIC YEAR ' + ctx.term.year).toUpperCase();
     box(M, y - 18, W, 18); let ts = 12; while (F.b.widthOfTextAtSize(clean(F.b, title), ts) > W - 10) ts -= 0.5; text(title, A4[0] / 2, y - 13.5, ts, F.b, { align: 'center' }); y -= 18;
@@ -48,31 +56,40 @@ async function build(pages, ctx) {
     text(gname, M + 5, y - 14, 12, F.b); y -= 19;
     // subjects
     y -= 22;
-    const cols = [150, 72, 72, 82, 82, W - 458], heads = [['Subject'], ['Max.', 'Marks'], ['Min.', 'Marks'], ['Marks', 'obtained'], ['Percentage'], ['Grade']];
+    const R = pg.result, CW = R.rows.some(r => r.cw && r.cw.result);   // 2.7: coursework and the final exam beside the marks
+    const cols = CW ? [122, 50, 50, 62, 62, 64, 62, W - 472] : [150, 72, 72, 82, 82, W - 458];
+    const heads = CW ? [['Subject'], ['Max.', 'Marks'], ['Min.', 'Marks'], ['Course', 'work'], ['Final', 'exam'], ['Marks', 'obtained'], ['Percent'], ['Grade']] : [['Subject'], ['Max.', 'Marks'], ['Min.', 'Marks'], ['Marks', 'obtained'], ['Percentage'], ['Grade']];
     const xs = cols.reduce((a, w) => (a.push(a[a.length - 1] + w), a), [M]);
     const row = (h, cells) => { cells.forEach((c, i) => { box(xs[i], y - h, cols[i], h); if (c) c(xs[i], cols[i], y, h); }); y -= h; };
-    row(34, heads.map(hd => (x, w, yy) => hd.forEach((t, k) => text(t, x + w / 2, yy - (hd.length === 1 ? 21 : 14 + k * 14), 13, F.r, { align: 'center' }))));
-    const R = pg.result;
+    row(34, heads.map(hd => (x, w, yy) => hd.forEach((t, k) => text(t, x + w / 2, yy - (hd.length === 1 ? 21 : 14 + k * 14), CW ? 12 : 13, F.r, { align: 'center' }))));
+    const fs = CW ? 13 : 14;
     for (const r of R.rows) {
-      const fail = r.fail, col = fail ? red : black, abs = r.abs;
+      const fail = r.fail, col = fail ? red : black, abs = r.abs, showCw = r.cw && r.cw.result;
       row(21, [
-        (x, w, yy) => text(r.subject.name, x + 5, yy - 15.5, 14, F.r),
-        (x, w, yy) => text(C.fmt(r.max, 2), x + w / 2, yy - 15.5, 14, F.i, { align: 'center' }),
-        (x, w, yy) => text(C.fmt(r.min, 2), x + w / 2, yy - 15.5, 14, F.i, { align: 'center' }),
-        (x, w, yy) => text(abs ? 'Abs' : r.value == null ? '' : C.fmt(r.value, 2), x + w / 2, yy - 15.5, 14, abs ? F.bi : F.i, { align: 'center', color: col }),
-        (x, w, yy) => text(abs ? '—' : C.show(st, r.pct), x + w / 2, yy - 15.5, 14, F.i, { align: 'center', color: col }),
-        (x, w, yy) => text(abs ? '—' : (r.grade || ''), x + w / 2, yy - 15.5, 14, F.b, { align: 'center', color: col }),
+        (x, w, yy) => { let ss = fs; while (F.r.widthOfTextAtSize(clean(F.r, r.subject.name), ss) > w - 8 && ss > 8) ss -= 0.5; text(r.subject.name, x + 5, yy - 15.5, ss, F.r); },
+        (x, w, yy) => text(C.fmt(r.max, 2), x + w / 2, yy - 15.5, fs, F.i, { align: 'center' }),
+        (x, w, yy) => text(C.fmt(r.min, 2), x + w / 2, yy - 15.5, fs, F.i, { align: 'center' }),
+        ...(CW ? [(x, w, yy) => { if (!showCw) return text('—', x + w / 2, yy - 15.5, fs, F.r, { align: 'center', color: rgb(0.55, 0.55, 0.55) }); page.drawRectangle({ x: x + 0.8, y: yy - 20.2, width: w - 1.6, height: 19.4, color: rgb(1, 0.95, 0.86) }); text(r.cw.score == null ? '' : C.fmt(r.cw.score, 2), x + w / 2, yy - 15.5, fs, F.i, { align: 'center' }); },
+          (x, w, yy) => text(abs ? 'Abs' : r.cw ? (r.exam == null ? '' : C.fmt(r.exam, 2)) : r.value == null ? '' : C.fmt(r.value, 2), x + w / 2, yy - 15.5, fs, F.i, { align: 'center' })] : []),
+        (x, w, yy) => text(abs ? 'Abs' : r.value == null ? '' : C.fmt(r.value, 2), x + w / 2, yy - 15.5, fs, abs ? F.bi : F.i, { align: 'center', color: col }),
+        (x, w, yy) => text(abs ? '—' : C.show(st, r.pct), x + w / 2, yy - 15.5, fs, F.i, { align: 'center', color: col }),
+        (x, w, yy) => text(abs ? '—' : (r.grade || ''), x + w / 2, yy - 15.5, fs, F.b, { align: 'center', color: col }),
       ]);
     }
     const T = R.total, tcol = T.fail ? red : black;
-    row(21, [(x, w, yy) => text('Total', x + 5, yy - 15.5, 14, F.r), (x, w, yy) => text(C.fmt(T.max, 2), x + w / 2, yy - 15.5, 14, F.r, { align: 'center' }),
-      (x, w, yy) => text(C.fmt(T.min, 2), x + w / 2, yy - 15.5, 14, F.r, { align: 'center' }), (x, w, yy) => text(C.fmt(T.got, 2), x + w / 2, yy - 15.5, 14, F.r, { align: 'center' }),
+    row(21, [(x, w, yy) => text('Total', x + 5, yy - 15.5, 14, F.r), (x, w, yy) => text(C.fmt(T.max, 2), x + w / 2, yy - 15.5, fs, F.r, { align: 'center' }),
+      (x, w, yy) => text(C.fmt(T.min, 2), x + w / 2, yy - 15.5, fs, F.r, { align: 'center' }), ...(CW ? [null, null] : []), (x, w, yy) => text(C.fmt(T.got, 2), x + w / 2, yy - 15.5, fs, F.r, { align: 'center' }),
       (x, w, yy) => text(T.pct == null ? '' : C.show(st, T.pct) + ' %', x + w / 2, yy - 15.5, 14, F.b, { align: 'center', color: tcol }), (x, w, yy) => text(T.grade || '', x + w / 2, yy - 15.5, 14, F.b, { align: 'center', color: tcol })]);
     // overall
     y -= 22; const ox = M + W - 300; box(ox, y - 18, 190, 18); box(ox + 190, y - 18, 110, 18);
-    text('OVERALL PERCENTAGE', ox + 95, y - 13.5, 12, F.b, { align: 'center' }); text('GRADE', ox + 245, y - 13.5, 12, F.b, { align: 'center' }); y -= 18;
+    text('OVERALL PERCENTAGE', ox + 95, y - 13.5, 12, F.b, { align: 'center' }); text('GRADE', ox + 245, y - 13.5, 12, F.b, { align: 'center' });
+    if (pg.rank) { box(M, y - 18, 150, 18); text('RANK IN CLASS', M + 75, y - 13.5, 12, F.b, { align: 'center' }); box(M, y - 38, 150, 20); text(pg.rank.r + ' / ' + pg.rank.of, M + 75, y - 33, 14, F.b, { align: 'center' }); }   // 2.9
+    y -= 18;
     box(ox, y - 20, 190, 20); box(ox + 190, y - 20, 110, 20);
     text(T.pct == null ? '' : C.show(st, T.pct) + ' %', ox + 95, y - 15, 14, F.r, { align: 'center', color: tcol }); text(T.grade || '', ox + 245, y - 15, 14, F.b, { align: 'center', color: tcol }); y -= 20;
+    // 2.7: remarks (behaviour…), one line each
+    for (const x of (pg.remarks || []).filter(r => r.text)) { y -= 8; const lab = clean(F.b, x.name) + ': ', lw0 = F.b.widthOfTextAtSize(lab, 13); box(M, y - 20, W, 20); text(lab, M + 6, y - 14.5, 13, F.b);
+      let ss = 12.5; const tx0 = clean(F.r, x.text); while (F.r.widthOfTextAtSize(tx0, ss) > W - 16 - lw0 && ss > 7) ss -= 0.5; text(tx0, M + 8 + lw0, y - 14.5, ss, F.r); y -= 20; }
     // comment
     y -= 20; const label = 'Comment: ', lw = F.r.widthOfTextAtSize(label, 17), cs = 12, lh = 15.5;
     const words = clean(F.r, pg.comment || '');

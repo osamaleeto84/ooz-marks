@@ -11,7 +11,9 @@
       teachers:[{uid, name, nameEn, phone, email}]
       teaching:[{teacher, subject, class}]                           uids
       students:[{uid, name, nameEn, class, number, gender, dob, nationalId}]
-      results:[{term, student, subject, value, max, abs, grade}]     Ooz Marks only}
+      results:[{term, student, subject, value, max, abs, grade}]     Ooz Marks only
+      timetable:{days:[weekday], lessons:[{class, subject, teacher, day, period, start, end}]}   Ooz Timetable Studio only:
+                 uids; day 0 = Sunday … 6 = Saturday; period from 1; start/end 'HH:MM' or ''}
    Every record has a uid that never changes. A program that made the record uses its own prefix (tt:, mk:, sm:) and its
    own id; a program that receives a record keeps the uid it came with, so a file can go back and forth between the
    programs and the same things are found again. Without a uid match, names are compared after the usual Arabic
@@ -31,6 +33,7 @@ const str=(v,max=500)=>v==null?'':String(v).trim().slice(0,max);
 function build(src){const o={format:FORMAT,version:VERSION,app:str(src.app,60),appVersion:str(src.appVersion,20),exportedAt:new Date().toISOString(),
   school:{name:str(src.school&&src.school.name,200),nameEn:str(src.school&&src.school.nameEn,200),logo:/^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,/.test(src.school&&src.school.logo||'')?src.school.logo:'',year:str(src.school&&src.school.year,40)}};
  for(const k of [...KINDS,'teaching','results'])if(Array.isArray(src[k]))o[k]=src[k];
+ if(src.timetable&&Array.isArray(src.timetable.lessons))o.timetable={days:Array.isArray(src.timetable.days)?src.timetable.days:[],lessons:src.timetable.lessons};
  return o;}
 function toText(file){return JSON.stringify(file);}
 function fileName(file){const n=(file.school.name||file.school.nameEn||'school').replace(/[\\/:*?"<>|\s]+/g,'-').replace(/-+/g,'-').slice(0,60);
@@ -50,8 +53,14 @@ function parse(text){let o;if(text instanceof Uint8Array||text instanceof ArrayB
  o.students=o.students.filter(s=>!s.class||seen.classes.has(s.class));o.students.forEach(s=>{if(s.gender&&!['m','f'].includes(s.gender))s.gender='';});
  o.teaching=o.teaching.filter(t=>t&&seen.teachers.has(t.teacher)&&seen.subjects.has(t.subject)&&(!t.class||seen.classes.has(t.class)));
  o.results=o.results.filter(r=>r&&seen.students.has(r.student)&&seen.subjects.has(r.subject));
+ const T=o.timetable;o.timetable=null;
+ if(T&&typeof T==='object'&&Array.isArray(T.lessons)){if(T.lessons.length>20000)throw new SyncError('tooBig:timetable');
+  const tm=v=>/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v||''))?String(v):'',day=v=>Number.isInteger(+v)&&+v>=0&&+v<=6;
+  o.timetable={days:(Array.isArray(T.days)?T.days:[]).map(Number).filter(day),
+   lessons:T.lessons.filter(l=>l&&seen.classes.has(l.class)&&seen.subjects.has(l.subject)&&day(l.day)&&+l.period>=1&&+l.period<=20)
+    .map(l=>({class:l.class,subject:l.subject,teacher:seen.teachers.has(l.teacher)?l.teacher:'',day:+l.day,period:+l.period,start:tm(l.start),end:tm(l.end)}))};}
  return o;}
-function counts(file){const c={};for(const k of [...KINDS,'teaching','results'])c[k]=(file[k]||[]).length;return c;}
+function counts(file){const c={};for(const k of [...KINDS,'teaching','results'])c[k]=(file[k]||[]).length;c.lessons=file.timetable?file.timetable.lessons.length:0;return c;}
 
 // ---- comparing with what the program already has ----
 // local: the same shape as the file, every record with key (the program's own id) and uid.
@@ -123,7 +132,7 @@ function summary(p){const s={};for(const k of KINDS){const g=p.kinds[k];s[k]={ad
 const TEXT={
  ar:{exportTitle:'تصدير بيانات المدرسة',exportSub:'ملف واحد يفتح في كل برامج Ooz المدرسية',what:'ماذا تريد أن تضمّن؟',school:'المدرسة والعام الدراسي',schoolSub:'الاسم، الشعار، الأقسام والمراحل',
   stages:'المراحل',classes:'الصفوف',subjects:'المواد',teachers:'المعلمون',teachersTeaching:'المعلمون وتوزيع المواد',students:'الطلاب',results:'النتائج والدرجات',
-  nClasses:n=>n+' صفاً',nSubjects:n=>n+' مادة',nTeachers:n=>n+' معلماً',nStudents:n=>n+' طالباً',nStages:n=>n+' مرحلة',whoTeaches:'من يدرّس ماذا',onlyMarks:'متاحة من Ooz Marks',
+  nClasses:n=>n+' صفاً',nSubjects:n=>n+' مادة',nTeachers:n=>n+' معلماً',nStudents:n=>n+' طالباً',nStages:n=>n+' مرحلة',whoTeaches:'من يدرّس ماذا',onlyMarks:'متاحة من Ooz Marks',timetable:'جدول الحصص',nLessons:n=>n+' حصة أسبوعياً · لـ Ooz Plans',
   doExport:'تصدير الملف',importTitle:'استيراد بيانات المدرسة',importSub:'اختر ملف ‎.oozschool‎ من أي برنامج',pick:'اختيار الملف',pickOther:'اختيار ملف آخر',from:'صُدّر من',contains:'يحتوي الملف على',
   never:'لا حذف أبداً:',neverText:'الاستيراد يضيف ويحدّث فقط، وما ليس في الملف يبقى كما هو.',review:'مراجعة التغييرات',reviewTitle:'مراجعة قبل التنفيذ',reviewSub:'لن يتغير شيء قبل موافقتك',
   add:'جديد',update:'تحديث',same:'بلا تغيير',needYou:n=>n+(n===1?' اسم يحتاج قرارك':n===2?' اسمان يحتاجان قرارك':' أسماء تحتاج قرارك'),needWhy:'تشابه في الاسم بلا رقم ثابت',settled:'تم حسم الأسماء المتشابهة',settledWhy:'يمكنك مراجعتها قبل التنفيذ',show:'عرض',run:'تنفيذ الاستيراد',
@@ -134,7 +143,7 @@ const TEXT={
   otherSchool:(a,b)=>'الملف لمدرسة «'+a+'» والبرنامج لمدرسة «'+b+'». تأكد قبل المتابعة.',ago:'',exported:'تم حفظ الملف',nothing:'لا شيء جديد في الملف'},
  en:{exportTitle:'Export school data',exportSub:'One file that opens in every Ooz school program',what:'What to include?',school:'School and academic year',schoolSub:'Name, logo, sections and stages',
   stages:'Stages',classes:'Classes',subjects:'Subjects',teachers:'Teachers',teachersTeaching:'Teachers and who teaches what',students:'Students',results:'Results and marks',
-  nClasses:n=>n+' classes',nSubjects:n=>n+' subjects',nTeachers:n=>n+' teachers',nStudents:n=>n+' students',nStages:n=>n+' stages',whoTeaches:'who teaches what',onlyMarks:'Available from Ooz Marks',
+  nClasses:n=>n+' classes',nSubjects:n=>n+' subjects',nTeachers:n=>n+' teachers',nStudents:n=>n+' students',nStages:n=>n+' stages',whoTeaches:'who teaches what',onlyMarks:'Available from Ooz Marks',timetable:'The timetable',nLessons:n=>n+' weekly lessons · for Ooz Plans',
   doExport:'Export the file',importTitle:'Import school data',importSub:'Choose a .oozschool file from any program',pick:'Choose the file',pickOther:'Choose another file',from:'Exported from',contains:'The file contains',
   never:'Nothing is deleted:',neverText:'importing only adds and updates; what is not in the file stays as it is.',review:'Review the changes',reviewTitle:'Review before importing',reviewSub:'Nothing changes until you agree',
   add:'New',update:'Update',same:'Unchanged',needYou:n=>n+(n===1?' name needs your decision':' names need your decision'),needWhy:'Similar names without a fixed number',settled:'Similar names settled',settledWhy:'you can look at them again before importing',show:'Show',run:'Import now',

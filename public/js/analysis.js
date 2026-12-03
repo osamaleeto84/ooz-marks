@@ -7,6 +7,7 @@ const { D, t, E, ic, ST, api, render, $, $$, run, toast, N, stageOf, termLabel, 
 const PAL = ['#2F7A47', '#5FA36F', '#3C64B1', '#7E9CD8', '#E8A93A', '#E07A3F', '#B83A26'];
 const C = window.OozCharts;
 const r1 = v => Math.round(v * 10) / 10;
+const RON = () => (ST().rank || {}).on !== false;   // 2.9: the ranking can be switched off
 const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 const median = a => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const sd = a => { const m = avg(a); return a.length ? Math.sqrt(avg(a.map(x => (x - m) ** 2))) : null; };
@@ -139,9 +140,9 @@ function tabStudent(A, P) {
   const cl = A.classes.find(y => y.c.id === x.cls.id), px = P && P.students.find(y => y.st.id === x.st.id);
   const opts = '<select class="inp" id="anStu" aria-label="' + t('الطالب', 'Student') + '">' + A.classes.map(c => '<optgroup label="' + E(c.c.name) + '">' + c.rows.map(y => '<option value="' + y.st.id + '"' + (y === x ? ' selected' : '') + '>' + E(y.st.name) + '</option>').join('') + '</optgroup>').join('') + '</select>';
   const ar = x.cls.section === 'ar', gr = ar ? x.r.total.label : x.r.total.grade;
-  PDF.push({ k: 'kpis', items: [[t('الطالب', 'Student'), x.st.name + ' · ' + x.cls.name], [t('الترتيب في الفصل', 'Rank in class'), x.rank ? iso(x.rank + ' / ' + x.of) : '—'], [t('النسبة', 'Percentage'), pc(x.pct)], [t('التقدير', 'Grade'), gr || '—']] });
+  PDF.push({ k: 'kpis', items: [[t('الطالب', 'Student'), x.st.name + ' · ' + x.cls.name], [t('الترتيب في الفصل', 'Rank in class'), x.rank && RON() ? iso(x.rank + ' / ' + x.of) : '—'], [t('النسبة', 'Percentage'), pc(x.pct)], [t('التقدير', 'Grade'), gr || '—']] });
   let h = '<section class="c pad prof c3"><div class="av">' + E(x.st.name.trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('')) + '</div><div class="grow"><h2 dir="auto">' + E(x.st.name) + '</h2><p class="mu">' + E(x.cls.name) + ' · ' + stageOf(x.cls) + '</p></div>' +
-    '<div class="pbig dk"><b class="en">' + (x.rank ? iso(x.rank + ' / ' + x.of) : '—') + '</b><span>' + t('الترتيب في الفصل', 'Rank in class') + '</span></div><div class="pbig"><b class="en">' + pc(x.pct) + '</b><span>' + (x.pct != null ? iso(OozCalc.fmt(x.r.total.got, 2) + ' / ' + x.r.total.max) : '') + '</span></div>' +
+    '<div class="pbig dk"><b class="en">' + (x.rank && RON() ? iso(x.rank + ' / ' + x.of) : '—') + '</b><span>' + t('الترتيب في الفصل', 'Rank in class') + '</span></div><div class="pbig"><b class="en">' + pc(x.pct) + '</b><span>' + (x.pct != null ? iso(OozCalc.fmt(x.r.total.got, 2) + ' / ' + x.r.total.max) : '') + '</span></div>' +
     '<div class="pbig ' + (x.fails.length ? 'bad' : 'ok') + '"><b>' + E(gr || '—') + '</b><span>' + (x.fails.length ? t('راسب في: ', 'Failed: ') + E(x.fails.join('، ')) : t('ناجح في كل المواد', 'Passed every subject')) + '</span></div>' + opts + '</section>';
   const subs = cl.subs.filter(s => s.kind !== 'grade'), clsAvg = s => avg(cl.rows.map(y => y.per[s.id]).filter(v => v != null));
   const items = subs.map(s => ({ label: s.name, value: x.per[s.id] == null ? 0 : r1(x.per[s.id]), other: r1(clsAvg(s) || 0) }));
@@ -241,7 +242,7 @@ async function excel(A) {
   sheet('Classes', [['Class', 'Section', 'Stage', 'Students', 'Average %', 'Pass %', 'Highest %', 'Lowest %', 'Failing a subject']].concat(A.classes.map(x => [x.c.name, x.c.section === 'ar' ? 'Arabic' : 'English', stageOf(x.c), x.n, x.avg == null ? '' : r1(x.avg), x.pass == null ? '' : r1(x.pass), x.hi == null ? '' : r1(x.hi), x.lo == null ? '' : r1(x.lo), x.failing])), [22, 10, 24, 9, 10, 9, 10, 10, 16]);
   const groups = [...A.subjects.values()];
   sheet('Subjects', [['Subject', 'Class', 'Teacher', 'Students', 'Average %', 'Pass %', 'Absent']].concat(groups.flatMap(g => g.per.map(p => [g.name, p.c.name, p.s.teacherId ? nameOf(p.s.teacherId) : '', p.vals.length, p.avg == null ? '' : r1(p.avg), p.pass == null ? '' : r1(p.pass), p.absent]))), [24, 20, 22, 9, 10, 9, 8]);
-  sheet('Students', [['Class', 'Student', 'Total', 'Out of', '%', 'Grade', 'Rank', 'Failed subjects']].concat(A.students.map(x => [x.cls.name, x.st.name, x.pct == null ? '' : x.r.total.got, x.pct == null ? '' : x.r.total.max, x.pct == null ? '' : r1(x.pct), (x.cls.section === 'ar' ? x.r.total.label : x.r.total.grade) || '', x.rank ? x.rank + ' / ' + x.of : '', x.fails.join(', ')])), [20, 32, 8, 8, 8, 10, 8, 30]);
+  sheet('Students', [['Class', 'Student', 'Total', 'Out of', '%', 'Grade', RON() ? 'Rank' : '', 'Failed subjects']].concat(A.students.map(x => [x.cls.name, x.st.name, x.pct == null ? '' : x.r.total.got, x.pct == null ? '' : x.r.total.max, x.pct == null ? '' : r1(x.pct), (x.cls.section === 'ar' ? x.r.total.label : x.r.total.grade) || '', x.rank && RON() ? x.rank + ' / ' + x.of : '', x.fails.join(', ')])), [20, 32, 8, 8, 8, 10, 8, 30]);
   const names = groups.map(g => g.name);
   sheet('Marks %', [['Class', 'Student'].concat(names)].concat(A.students.map(x => [x.cls.name, x.st.name].concat(names.map(n => { const s = x.cls && A.classes.find(c => c.c.id === x.cls.id).subs.find(y => key(y.name) === key(n)); return s && x.per[s.id] != null ? r1(x.per[s.id]) : ''; })))), [20, 32].concat(names.map(() => 12)));
   await N.saveFile({ name: 'Ooz-Marks-analysis-' + fileSafe(term || 'term') + '.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: X.write(wb, { type: 'base64', bookType: 'xlsx' }) });

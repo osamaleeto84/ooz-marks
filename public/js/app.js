@@ -1,11 +1,13 @@
 /* Ooz Marks — students' results: principal dashboard, teachers' marks, class teachers' comments, review, approval, printing. */
 (function () {
 'use strict';
-const VERSION = '2.6.0';
+const VERSION = '2.9.0';
 const API_DEFAULT = 'https://ooz-marks.vercel.app';
 const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const P = {
+  bell: '<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 004 0"/>', qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M17 21h4v-4M14 18v3"/>',
+  hist: '<path d="M3 12a9 9 0 103-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>', save: '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>', trophy: '<path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H5a3 3 0 003 4M16 6h3a3 3 0 01-3 4M12 13v4M8 21h8M9 17h6"/>',
   chart: '<path d="M4 20h16"/><path d="M7 16v-5M12 16V6M17 16v-8"/>', star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>', down: '<path d="M12 4v16M6 14l6 6 6-6"/>',
   dash: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>',
   cls: '<path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/>', teach: '<circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -48,11 +50,13 @@ const ERR = {
   login: ['رمز المدرسة أو اسم الدخول أو كلمة المرور غير صحيحة', 'School code, username or password is wrong'], too_many: ['محاولات كثيرة. انتظر 15 دقيقة', 'Too many attempts. Wait 15 minutes'],
   username: ['اسم الدخول: 3 أحرف إنجليزية صغيرة أو أرقام على الأقل', 'Username: at least 3 lowercase letters or digits'], password: ['كلمة المرور 8 أحرف على الأقل', 'Password must be at least 8 characters'],
   required: ['أكمل الحقول المطلوبة', 'Fill in the required fields'], username_taken: ['اسم الدخول مستخدم', 'That username is taken'], old_password: ['كلمة المرور الحالية غير صحيحة', 'Current password is wrong'],
-  expired: ['انتهت التجربة: النظام للعرض فقط حتى التفعيل', 'Trial ended: view only until activated'], submitted: ['أرسلت هذه الدرجات. التعديل الآن عند المدير', 'These marks were sent. Only the principal can change them now'],
+  expired: ['انتهت التجربة: النظام للعرض فقط حتى التفعيل', 'Trial ended: view only until activated'], submitted: ['أُرسلت للمراجعة، فلا يمكنك التعديل إلا إذا أُعيدت إليك', 'This was sent for review; you can edit only if it comes back to you'], not_sent: ['لم يُرسل هذا بعد', 'This has not been sent yet'], scope: ['ليس عندك الآن', 'Not with you now'], note: ['اكتب ملاحظة', 'Write a note'],
   approved: ['اعتمد المدير هذه النتيجة', 'The principal approved this result'], term_locked: ['هذا الفصل الدراسي مقفل', 'This term is locked'], not_yours: ['هذه ليست من موادك أو فصلك', 'Not your subject or class'],
-  range: ['درجة خارج المدى', 'Mark out of range'], missing: ['أكمل درجات كل الطلاب أولاً', 'Enter every student’s mark first'], licence: ['رمز التفعيل غير صحيح أو منتهٍ', 'Activation key is wrong or expired'],
+  range: ['درجة خارج المدى', 'Mark out of range'], missing: ['أكمل درجات (أو تعليقات) كل الطلاب أولاً', 'Fill in every student’s marks (or comments) first'], licence: ['رمز التفعيل غير صحيح أو منتهٍ', 'Activation key is wrong or expired'],
   bands: ['أقل تقدير يجب أن يبدأ من 0%', 'The lowest grade must start at 0%'], logo: ['صورة الشعار غير صالحة', 'Logo image is not valid'], subject: ['راجع المادة: الاسم والدرجة النهائية والحد الأدنى', 'Check the subject: name, max and min'],
   self: ['لا يمكنك تعطيل حسابك أو تغيير دوره', 'You cannot disable your own account or change its role'], owner: ['مفتاح المالك غير صحيح', 'Owner key is wrong'], role: ['ليس من صلاحياتك', 'Not allowed for your account'],
+  cw_items: ['أضف اختباراً واحداً على الأقل لأعمال السنة', 'Add at least one coursework test'], cw_weight: ['درجة أعمال السنة يجب أن تكون أقل من درجة المادة', 'The coursework must be less than the subject’s mark'],
+  cw_show: ['اختر أين تظهر أعمال السنة', 'Pick where the coursework shows'], remark: ['هذا البند غير مفعّل', 'This remark is not switched on'], cw_off: ['أعمال السنة غير مفعّلة لهذه المادة', 'Coursework is off for this subject'], cw_item: ['اختبار غير موجود', 'Unknown test'],
   network: ['تعذّر الاتصال بالخادم. تأكد من الإنترنت', 'Cannot reach the server. Check the internet'], server: ['خطأ في الخادم، حاول بعد قليل', 'Server error, try again shortly'],
 };
 const errText = e => { const k = e && (e.code || e.message); const m = ERR[k]; if (m) return t(m[0], m[1]) + (k === 'missing' && e.detail ? ' (' + e.detail + ')' : ''); return String(k || t('حدث خطأ', 'Something went wrong')); };
@@ -82,16 +86,24 @@ function index() {
   d.subsOf = id => d.subjects.filter(s => s.classId === id).sort((a, b) => a.sort - b.sort || a.id - b.id);
   d.studsOf = id => d.students.filter(s => s.classId === id).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
   d.mk = new Map(d.marks.map(m => [m.studentId + ':' + m.subjectId, m]));
-  d.cm = new Map(d.comments.map(c => [c.studentId, c])); d.ap = new Set(d.approvals); d.sb = new Set(d.submissions); d.pr = new Set(d.printable);
+  d.cm = new Map(d.comments.map(c => [c.studentId, c])); d.ap = new Set(d.approvals); d.pr = new Set(d.printable);
+  // 2.8: where each subject's marks and each class's comments are: sent to the academic director or the principal, or returned
+  d.sbs = new Map((d.submissions || []).map(x => [x.subjectId, x])); d.sb = new Set((d.submissions || []).filter(x => x.state !== 'returned').map(x => x.subjectId));
+  d.crs = new Map((d.classReviews || []).map(x => [x.classId, x])); d.dir = new Set(d.directed || []);
+  d.cwm = new Map((d.cwMarks || []).map(m => [m.studentId + ':' + m.subjectId + ':' + m.item, m]));   // 2.7: coursework tests
+  d.rm = new Map((d.remarks || []).map(r => [r.studentId + ':' + r.item, r]));                          // 2.7: behaviour and other remarks
 }
 async function load(termId) { D.data = await api('data', termId ? { termId } : {}); index(); }
 const ST = () => D.me.settings;
-const stageName = s => ({ primary: 'Primary', lower: 'Lower Secondary', secondary: 'Secondary' })[s] || s;
+const stageName = s => ({ kg: 'Early Years', primary: 'Primary', lower: 'Lower Secondary', secondary: 'Secondary' })[s] || s;
 const isAr = c => !!c && c.section === 'ar';
 const stageOf = c => isAr(c) ? ((ST().ar && ST().ar.stages[c.stage]) || stageName(c.stage)) + ' · ' + t('القسم العربي', 'Arabic section') : stageName(c.stage);
 const gradeWords = () => ((ST().ar && ST().ar.bands) || []).map(b => b.label);
-const result = st => OozCalc.student(ST(), D.data.subsOf(st.classId), st, D.data.mk, (D.data.cls.get(st.classId) || {}).section);
-const entered = (sub) => { const d = D.data; const studs = d.studsOf(sub.classId).filter(s => !(s.exempt || []).includes(sub.id)); const done = studs.filter(s => { const m = d.mk.get(s.id + ':' + sub.id); return m && (m.abs || m.value != null || !!m.grade); }).length; return { done, need: studs.length }; };
+const result = st => OozCalc.student(ST(), D.data.subsOf(st.classId), st, D.data.mk, (D.data.cls.get(st.classId) || {}).section, D.data.cwm);
+const entered = (sub) => { const d = D.data; const studs = d.studsOf(sub.classId).filter(s => !(s.exempt || []).includes(sub.id)); const done = studs.filter(s => XT().done(sub, s)).length; return { done, need: studs.length }; };
+/* 2.7: coursework and remarks (js/extras.js) */
+const V = () => D._v29 || (D._v29 = OozV29Init({ D, t, E, ic, api, run, toast, $, $$, dialog, render, load, ST, isAr, stageOf, confirmBox, tab, go, N: window.N, nameOf, termLabel, fileSafe, result, reloadMe, perm: { holds: (r, c) => holds(r, c), isPrincipal: () => isPrincipal(), isSys: () => isSys() } }));
+const XT = () => D._xt || (D._xt = OozExtrasInit({ D, t, E, ic, api, run, toast, $, $$, dialog, render, load, ST, isAr, stageOf, confirmBox, errText, tab, classSelect, perm: { classWriter: c => classWriter(c), reviewer: () => reviewer(), isPrincipal: () => isPrincipal(), classBar: (c, w) => classBar(c, w), bindClassBar: (m, c) => bindClassBar(m, c) } }));
 function classProgress(c) {
   const d = D.data, subs = d.subsOf(c.id), studs = d.studsOf(c.id);
   let need = 0, done = 0; subs.forEach(s => { const e = entered(s); need += e.need; done += e.done; });
@@ -129,23 +141,74 @@ const termLabel = tm => tm ? tm.name + ' · ' + tm.year : '';
 /* ---------- layout ---------- */
 const NAV = {
   admin: [['dash', 'dash', 'لوحة التحكم', 'Dashboard'], ['classes', 'cls', 'الفصول والمواد', 'Classes & subjects'], ['teachers', 'teach', 'المعلمون والحسابات', 'Teachers & accounts'], ['students', 'stud', 'الطلاب', 'Students'],
-    ['marks', 'marks', 'الدرجات', 'Marks'], ['review', 'rep', 'المراجعة والاعتماد', 'Review & approve'], ['analysis', 'chart', 'تحليل النتيجة', 'Result analysis'], ['print', 'print', 'الطباعة', 'Printing'], ['settings', 'set', 'الإعدادات', 'Settings']],
-  teacher: [['mine', 'cls', 'فصولي', 'My classes'], ['analysis', 'chart', 'التحليل', 'Analysis'], ['comments', 'chat', 'التعليقات', 'Comments'], ['account', 'user', 'حسابي', 'Account']],
+    ['marks', 'marks', 'الدرجات', 'Marks'], ['review', 'rep', 'المراجعة والاعتماد', 'Review & approve'], ['remarks', 'chat', 'السلوك والتعليقات', 'Behaviour & remarks'], ['analysis', 'chart', 'تحليل النتيجة', 'Result analysis'], ['print', 'print', 'الطباعة', 'Printing'], ['settings', 'set', 'الإعدادات', 'Settings']],
+  teacher: [['mine', 'cls', 'فصولي', 'My classes'], ['analysis', 'chart', 'التحليل', 'Analysis'], ['comments', 'chat', 'التعليقات', 'Comments'], ['remarks', 'star', 'السلوك', 'Behaviour'], ['account', 'user', 'حسابي', 'Account']],
   print: [['print', 'print', 'الطباعة', 'Printing'], ['account', 'user', 'حسابي', 'Account']],
 };
-const PHONE = { admin: ['dash', 'marks', 'review', 'print', 'more'] };
-/* Principals: the system principal sees everything; a section or stage principal sees only their classes and does no setup. */
-const scopeOf = u => (u && u.role === 'admin' && u.scope && u.scope.section) ? u.scope : null;
-const isSys = () => D.me.user.role === 'admin' && !scopeOf(D.me.user);
-const SCOPED_TABS = ['dash', 'marks', 'review', 'analysis', 'print'];
-const SCOPES = () => { const a = (ST().ar && ST().ar.stages) || {}; return [
-  ['', 'مدير النظام (كل الأقسام)', 'System principal (everything)'],
-  ['en', 'مدير القسم الإنجليزي', 'English section principal'], ['en:primary', 'Primary Academic Director', 'Primary Academic Director'], ['en:lower,secondary', 'Secondary Academic Director (Lower Secondary + Secondary)', 'Secondary Academic Director (Lower Secondary + Secondary)'],
-  ['ar', 'مدير القسم العربي', 'Arabic section principal'], ['ar:primary', 'مدير المرحلة ' + (a.primary || 'الابتدائية'), 'Arabic primary stage principal'], ['ar:lower', 'مدير المرحلة ' + (a.lower || 'المتوسطة'), 'Arabic middle stage principal'], ['ar:secondary', 'مدير المرحلة ' + (a.secondary || 'الثانوية'), 'Arabic secondary stage principal']]; };
-const scopeKey = u => { const x = scopeOf(u); return x ? x.section + (x.stages && x.stages.length ? ':' + x.stages.join(',') : '') : ''; };
-const scopeLabel = u => { const k = scopeKey(u), f = SCOPES().find(x => x[0] === k); return f ? t(f[1], f[2]) : k; };
-const scopeFromKey = k => { if (!k) return {}; const [section, st] = k.split(':'); return { section, stages: st ? st.split(',') : [] }; };
-function navItems() { let n = NAV[D.me.user.role] || []; if (scopeOf(D.me.user)) return n.filter(x => SCOPED_TABS.includes(x[0])).concat([['account', 'user', 'حسابي', 'Account']]); if (D.me.user.role === 'teacher' && !D.data.classes.some(c => c.classTeacherId === D.me.user.id && !isAr(c))) n = n.filter(x => x[0] !== 'comments'); return n; }
+/* 2.8 — who does what. The role is teacher, admin (the system administrator) or print; any account may also be the
+   principal (sees everything; the final approval) and/or the academic director of a section and some of its stages. */
+const SC = () => (D.me && D.me.user.scope) || {};
+const isSys = () => D.me.user.role === 'admin';
+const isPrincipal = () => !!SC().principal;
+const covers = c => { const x = SC().director; return !!x && !!c && (c.section || 'en') === x.section && (!x.stages.length || x.stages.includes(c.stage)); };
+const reviewer = () => isSys() || isPrincipal() || !!SC().director;
+const UNIT = { returned: ['bad', 'أُعيدت للمعلم', 'Returned to the teacher'], director: ['wa', 'عند المدير الأكاديمي', 'With the academic director'], principal: ['in', 'عند المدير', 'With the principal'] };
+const unitTag = row => row ? '<span class="tag ' + UNIT[row.state][0] + '">' + t(UNIT[row.state][1], UNIT[row.state][2]) + '</span>' : '<span class="tag">' + t('لم تُرسل', 'Not sent') + '</span>';
+const holds = (row, c) => !!row && ((row.state === 'director' && covers(c)) || (row.state === 'principal' && isPrincipal()));
+const openRow = row => !row || row.state === 'returned';
+/* may this account write a unit's entries now: 'own' (its teacher, while it is theirs), 'review' (whoever holds it), or null */
+function writer(row, c, ownerId) {
+  const me = D.me.user.id;
+  if (ownerId === me && openRow(row)) return 'own';
+  if (holds(row, c)) return 'review';
+  if (ownerId == null && openRow(row) && (isPrincipal() || covers(c))) return 'review';
+  return null;
+}
+const subWriter = sb => writer(D.data.sbs.get(sb.id), D.data.cls.get(sb.classId), sb.teacherId || null);
+const classWriter = c => writer(D.data.crs.get(c.id), c, c.classTeacherId || null);
+const nextUp = c => D.data.dir.has(c.id) ? t('المدير الأكاديمي', 'the academic director') : t('المدير', 'the principal');
+/* a class's comments and remarks: where they are, the note on a return, and the class teacher's send button */
+function classBar(c, w) {
+  const d = D.data, row = d.crs.get(c.id), mine = c.classTeacherId === D.me.user.id;
+  const note = row && row.note ? '<div class="note bad">' + ic('chat', 's') + '<span><b>' + (row.state === 'returned' ? t('أُعيدت إليك', 'Returned to you') : t('ملاحظة', 'Note')) + (row.by ? ' (' + E(nameOf(row.by)) + ')' : '') + ': </b>' + E(row.note) + '</span></div>' : '';
+  const state = '<div class="row" style="gap:8px"><span class="mu" style="font-size:13px">' + t('تعليقات الفصل وسلوكه: ', 'The class’s comments and remarks: ') + '</span>' + unitTag(row) + '<span class="grow"></span>' +
+    (mine && w === 'own' ? '<button class="btn sm" id="sendcls">' + ic('check', 's') + t('إرسال إلى ', 'Send to ') + nextUp(c) + '</button>' : '') + '</div>';
+  const lock = !w ? '<div class="lock">' + ic('lock', 's') + (mine && row && !openRow(row) ? t('أرسلتها، ولا يمكنك التعديل إلا إذا أُعيدت إليك.', 'You sent them; you can edit only if they come back to you.') : t('للعرض فقط.', 'View only.')) + '</div>'
+    : w === 'review' ? '<div class="note">' + ic('edit', 's') + t('عندك الآن: يمكنك التعديل، ثم الاعتماد أو الإعادة من «المراجعة والاعتماد».', 'With you now: you can correct them, then approve or return them in Review.') + '</div>'
+    : d.term.locked ? '<div class="lock">' + ic('lock', 's') + t('هذا الفصل الدراسي مقفل.', 'This term is locked.') + '</div>' : '';
+  return state + note + lock;
+}
+function bindClassBar(m, c) {
+  const b = $('#sendcls', m); if (!b) return;
+  b.onclick = async () => { if (!(await confirmBox(t('إرسال تعليقات وسلوك ', 'Send the comments and remarks of ') + '<span class="en">' + E(c.name) + '</span>' + t(' إلى ', ' to ') + nextUp(c) + t('؟ بعدها لا يمكنك التعديل إلا إذا أُعيدت إليك.', '? You cannot edit afterwards unless they come back to you.'), t('إرسال', 'Send')))) return;
+    if (D.leaving) await D.leaving();
+    await run(() => api('submitClass', { termId: D.data.term.id, classId: c.id }), t('تم الإرسال', 'Sent')); await load(D.data.term.id); render(); };
+}
+const DIRS = () => { const a = (ST().ar && ST().ar.stages) || {}; return [
+  ['', '— لا —', '— none —'],
+  ['en', 'المدير الأكاديمي للقسم الإنجليزي (كل المراحل)', 'Academic Director: English section (all stages)'], ['en:kg', 'Early Years Academic Director', 'Early Years Academic Director'], ['en:primary', 'Primary Academic Director', 'Primary Academic Director'], ['en:lower,secondary', 'Secondary Academic Director (Lower Secondary + Secondary)', 'Secondary Academic Director (Lower Secondary + Secondary)'],
+  ['ar', 'مدير القسم العربي (كل المراحل)', 'Arabic section director (all stages)'], ['ar:kg', 'مدير مرحلة ' + (a.kg || 'رياض الأطفال'), 'Arabic kindergarten director'], ['ar:primary', 'مدير المرحلة ' + (a.primary || 'الابتدائية'), 'Arabic primary stage director'], ['ar:lower', 'مدير المرحلة ' + (a.lower || 'المتوسطة'), 'Arabic middle stage director'], ['ar:secondary', 'مدير المرحلة ' + (a.secondary || 'الثانوية'), 'Arabic secondary stage director']]; };
+const dirKey = u => { const x = u && u.scope && u.scope.director; return x ? x.section + (x.stages && x.stages.length ? ':' + x.stages.join(',') : '') : ''; };
+const dirLabel = u => { const k = dirKey(u), f = DIRS().find(x => x[0] === k); return f ? t(f[1], f[2]) : k; };
+const dirFromKey = k => { if (!k) return null; const [section, st] = k.split(':'); return { section, stages: st ? st.split(',') : [] }; };
+function navItems() {
+  const u = D.me.user, d = D.data, n = [], add = (k, i, a, e) => n.push([k, i, a, e]);
+  if (u.role === 'print') return NAV.print;
+  const teach = !!d && (d.subjects.some(s => s.teacherId === u.id) || d.classes.some(c => c.classTeacherId === u.id));
+  if (reviewer()) add('dash', 'dash', 'لوحة التحكم', 'Dashboard');
+  if (teach || (u.role === 'teacher' && !reviewer())) add('mine', 'cls', 'فصولي', 'My classes');
+  if (isSys()) { add('classes', 'cls', 'الفصول والمواد', 'Classes & subjects'); add('teachers', 'teach', 'المعلمون والحسابات', 'Teachers & accounts'); add('students', 'stud', 'الطلاب', 'Students'); }
+  if (reviewer()) { add('marks', 'marks', 'الدرجات', 'Marks'); add('review', 'rep', 'المراجعة والاعتماد', 'Review & approve'); }
+  if (d && d.classes.some(c => c.classTeacherId === u.id && !isAr(c))) add('comments', 'chat', 'التعليقات', 'Comments');
+  if (d && XT().items().length && XT().classesForRemarks().length) add('remarks', 'chat', 'السلوك والتعليقات', 'Behaviour & remarks');
+  add('analysis', 'chart', 'تحليل النتيجة', 'Result analysis');
+  if (reviewer() && V().rankOn()) add('top', 'trophy', 'الأوائل', 'Top students');
+  if (reviewer()) add('print', 'print', 'الطباعة', 'Printing');
+  if (isSys() || isPrincipal()) add('log', 'hist', 'سجل التعديلات', 'Change log');
+  add(isSys() ? 'settings' : 'account', isSys() ? 'set' : 'user', isSys() ? 'الإعدادات' : 'حسابي', isSys() ? 'Settings' : 'Account');
+  return n;
+}
+const phoneItems = () => { const it = navItems(); return it.length > 5 ? it.slice(0, 4).concat([['more', 'more', 'المزيد', 'More']]) : it; };
 function go(name, params, push) { if (push !== false && D.view.name) D.stack.push(D.view); D.view = { name, params: params || {} }; render(true); }
 async function tab(name) { D.stack = []; D.view = { name, params: {} }; if (D.data && D.data.term) { try { await load(D.data.term.id); } catch (e) { if (e.silent) return; } } render(true); }
 D.back = () => { const o = $('.ov'); if (o) { o.remove(); return true; } if (D.stack.length) { D.view = D.stack.pop(); render(true); return true; } return false; };
@@ -154,16 +217,15 @@ function shell(title, sub, body, actions) {
   const side = '<aside><div class="brand">' + LOGO(44) + '<b class="ltr">Ooz <span>Marks</span></b></div>' +
     items.map(([k, i, a, e]) => '<button class="nav' + (k === D.view.name || (D.view.name === 'entry' && k === 'mine') ? ' on' : '') + '" data-tab="' + k + '">' + ic(i) + '<span>' + t(a, e) + '</span></button>').join('') +
     (st.state !== 'licensed' || st.daysLeft < 30 ? '<div class="lic">' + ic('key', 's') + ' ' + (st.state === 'expired' ? t('انتهت التجربة', 'Trial ended') : st.state === 'trial' ? t('نسخة تجريبية: باقٍ ' + st.daysLeft + ' يوماً', 'Trial: ' + st.daysLeft + ' days left') : t('الترخيص: باقٍ ' + st.daysLeft + ' يوماً', 'Licence: ' + st.daysLeft + ' days left')) + '<span>' + (st.state === 'expired' ? t('النظام للعرض فقط حتى التفعيل', 'View only until activated') : t('بعدها للعرض فقط حتى الترخيص', 'Then view only until licensed')) + '</span></div>' : '') + '</aside>';
-  const ph = role === 'admin' ? PHONE.admin.map(k => k === 'more' ? ['more', 'more', 'المزيد', 'More'] : items.find(x => x[0] === k)) : items;
-  const bottom = '<nav class="bottom">' + ph.map(([k, i, a, e]) => '<button data-tab="' + k + '" class="' + (k === D.view.name || (k === 'more' && !PHONE.admin.includes(D.view.name) && role === 'admin') || (D.view.name === 'entry' && k === 'mine') ? 'on' : '') + '">' + ic(i) + '<span>' + t(a, e) + '</span></button>').join('') + '</nav>';
+  const ph = phoneItems();
+  const bottom = '<nav class="bottom">' + ph.map(([k, i, a, e]) => '<button data-tab="' + k + '" class="' + (k === D.view.name || (k === 'more' && !ph.some(x => x[0] === D.view.name) && D.view.name !== 'entry') || (D.view.name === 'entry' && k === 'mine') ? 'on' : '') + '">' + ic(i) + '<span>' + t(a, e) + '</span></button>').join('') + '</nav>';
   const terms = D.me.terms || [], cur = D.data.term;
   const top = '<header class="top">' + (D.stack.length ? '<button class="ib" data-back aria-label="' + t('رجوع', 'Back') + '">' + ic('next', 'flip') + '</button>' : '') + '<div class="tt"><h1>' + title + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' +
-    (terms.length > 1 && role !== 'teacher' ? '<select class="inp" id="termSel" aria-label="' + t('الفصل الدراسي', 'Term') + '">' + terms.map(x => '<option value="' + x.id + '"' + (cur && x.id === cur.id ? ' selected' : '') + '>' + E(termLabel(x)) + (x.current ? ' ✓' : '') + '</option>').join('') + '</select>' : '<span class="tag dk" style="min-height:32px">' + E(termLabel(cur)) + '</span>') +
-    '<button class="ib" data-theme-toggle aria-label="' + t('الوضع الداكن', 'Dark mode') + '">' + ic(D.cfg.theme === 'dark' ? 'sun' : 'moon') + '</button><button class="ib" data-lang aria-label="Language"><b class="en" style="font-size:13px">' + (ar() ? 'EN' : 'ع') + '</b></button>' + (actions || '') + '</header>';
+    (terms.length > 1 && (reviewer() || role === 'print') ? '<select class="inp" id="termSel" aria-label="' + t('الفصل الدراسي', 'Term') + '">' + terms.map(x => '<option value="' + x.id + '"' + (cur && x.id === cur.id ? ' selected' : '') + '>' + E(termLabel(x)) + (x.current ? ' ✓' : '') + '</option>').join('') + '</select>' : '<span class="tag dk" style="min-height:32px">' + E(termLabel(cur)) + '</span>') +
+    V().bellHtml() + '<button class="ib" data-theme-toggle aria-label="' + t('الوضع الداكن', 'Dark mode') + '">' + ic(D.cfg.theme === 'dark' ? 'sun' : 'moon') + '</button><button class="ib" data-lang aria-label="Language"><b class="en" style="font-size:13px">' + (ar() ? 'EN' : 'ع') + '</b></button>' + (actions || '') + '</header>';
   return side + '<main>' + top + '<div class="content enter">' + body + '</div></main>' + bottom;
 }
 async function render(anim) {
-  if (scopeOf(D.me && D.me.user) && !SCOPED_TABS.concat(['account']).includes(D.view.name)) D.view = { name: 'dash', params: {} };
   if (!D.me) return;
   const s = SCREENS[D.view.name]; if (!s) return tab(navItems()[0][0]);
   const app = $('#app');
@@ -175,6 +237,7 @@ async function render(anim) {
   } catch (e) { if (!e.silent) { app.innerHTML = '<main style="flex:1"><div class="content"><div class="empty">' + ic('warn', 'l') + '<b>' + E(errText(e)) + '</b><button class="btn g" id="retry">' + t('إعادة المحاولة', 'Try again') + '</button></div></div></main>'; $('#retry').onclick = () => render(); } }
 }
 function bindShell() {
+  V().bindBell();
   $$('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'more') return moreSheet(); tab(b.dataset.tab); });
   $$('[data-back]').forEach(b => b.onclick = () => D.back());
   const th = $('[data-theme-toggle]'); if (th) th.onclick = () => { D.cfg.theme = D.cfg.theme === 'dark' ? 'light' : 'dark'; save(); applyLook(); render(); };
@@ -182,7 +245,7 @@ function bindShell() {
   const ts = $('#termSel'); if (ts) ts.onchange = async () => { await run(() => load(+ts.value)); render(); };
 }
 function moreSheet() {
-  const items = navItems().filter(x => !PHONE.admin.includes(x[0]));
+  const shown = phoneItems().map(x => x[0]), items = navItems().filter(x => !shown.includes(x[0]));
   dialog('<h2>' + t('المزيد', 'More') + '</h2><div class="list">' + items.map(([k, i, a, e]) => '<button class="li" data-go="' + k + '">' + ic(i) + '<span class="mid"><b>' + t(a, e) + '</b></span></button>').join('') + '</div>', (o, close) => $$('[data-go]', o).forEach(b => b.onclick = () => { close(); tab(b.dataset.go); }));
 }
 function dialog(html, bind) {
@@ -222,14 +285,14 @@ SCREENS.dash = async () => {
       prog.map(([c, p]) => '<tr data-cls="' + c.id + '" style="cursor:pointer"><td class="en"><b>' + E(c.name) + '</b></td><td class="mu en">' + stageOf(c) + '</td><td>' + bar(p.mp) + '</td><td>' + bar(p.cp) + '</td><td><span class="tag ' + STATE[p.state][0] + '">' + t(STATE[p.state][1], STATE[p.state][2]) + '</span></td></tr>').join('') + '</tbody></table></div>' : noClasses()) + '</section>' +
     '<div class="side col"><section class="c pad"><h2>' + t('لم يكملوا الإرسال', 'Not sent yet') + '</h2>' + (late.length ? late.slice(0, 10).map(x => '<div class="row" style="padding:9px 0;border-top:1px solid var(--line)"><span class="grow"><b>' + E(x.teacher || t('بلا معلم', 'No teacher')) + '</b><br><small class="mu en">' + E(x.s.name + ' · ' + (d.cls.get(x.s.classId) || {}).name) + '</small></span><b class="en" style="color:var(--red)">' + x.e.done + '/' + x.e.need + '</b></div>').join('') : '<p class="mu">' + t('لا شيء', 'Nothing') + '</p>') + '</section>' +
     '<section class="c pad"><h2>' + t('تنبيهات', 'Alerts') + '</h2>' + (alerts.length ? alerts.slice(0, 12).map(a => '<div class="row" style="padding:9px 0;border-top:1px solid var(--line);flex-wrap:nowrap;align-items:flex-start"><span style="color:var(--red)">' + ic('warn', 's') + '</span><span style="font-size:14px">' + E(a) + '</span></div>').join('') : '<p class="mu">' + t('لا توجد تنبيهات', 'No alerts') + '</p>') + '</section></div></div>';
-  return { title: t('لوحة التحكم', 'Dashboard'), sub: E(ST().schoolName) + (scopeOf(D.me.user) ? ' · ' + E(scopeLabel(D.me.user)) : ''), body, bind(m) { $$('[data-cls]', m).forEach(r => r.onclick = () => { D.lastClass = +r.dataset.cls; tab('review'); }); $('#cpcode', m).onclick = async () => { await N.copy(code); toast(t('تم النسخ', 'Copied')); }; $('#cplink', m).onclick = async () => { const l = webLink(code), ok = await N.copy(l); toast(ok === false ? l : t('تم نسخ رابط الدخول من المتصفح', 'Browser sign-in link copied')); }; } };
+  return { title: t('لوحة التحكم', 'Dashboard'), sub: E(ST().schoolName) + (SC().director && !isPrincipal() ? ' · ' + E(dirLabel(D.me.user)) : ''), body, bind(m) { $$('[data-cls]', m).forEach(r => r.onclick = () => { D.lastClass = +r.dataset.cls; tab('review'); }); $('#cpcode', m).onclick = async () => { await N.copy(code); toast(t('تم النسخ', 'Copied')); }; $('#cplink', m).onclick = async () => { const l = webLink(code), ok = await N.copy(l); toast(ok === false ? l : t('تم نسخ رابط الدخول من المتصفح', 'Browser sign-in link copied')); }; } };
 };
 
 SCREENS.classes = async p => {
   const d = D.data, stage = p.stage || 'all', list = d.classes.filter(c => stage === 'all' || c.stage === stage), c = pickClass(p);
   const subs = c ? d.subsOf(c.id) : [];
   const body = '<div class="split"><section class="c pad side col"><div class="row"><h2 class="grow">' + t('الفصول', 'Classes') + '</h2><button class="btn sm" id="addc">' + ic('plus', 's') + t('فصل', 'Class') + '</button></div>' +
-    '<div class="chips">' + [['all', 'الكل', 'All'], ['primary', 'Primary', 'Primary'], ['lower', 'Lower Sec.', 'Lower Sec.'], ['secondary', 'Secondary', 'Secondary']].map(([k, a, e]) => '<button class="chip' + (k === stage ? ' on' : '') + '" data-stage="' + k + '">' + t(a, e) + '</button>').join('') + '</div>' +
+    '<div class="chips">' + [['all', 'الكل', 'All'], ['kg', 'Early Years', 'Early Years'], ['primary', 'Primary', 'Primary'], ['lower', 'Lower Sec.', 'Lower Sec.'], ['secondary', 'Secondary', 'Secondary']].map(([k, a, e]) => '<button class="chip' + (k === stage ? ' on' : '') + '" data-stage="' + k + '">' + t(a, e) + '</button>').join('') + '</div>' +
     '<div class="list">' + list.map(x => '<button class="li' + (c && x.id === c.id ? ' on' : '') + '" data-c="' + x.id + '"><span class="mid"><b class="en">' + E(x.name) + '</b><small>' + stageOf(x) + ' · ' + d.studsOf(x.id).length + ' ' + t('طالباً', 'students') + ' · ' + d.subsOf(x.id).length + ' ' + t('مواد', 'subjects') + '</small></span>' + ic('next', 'flip s') + '</button>').join('') + '</div></section>' +
     '<section class="c pad main col">' + (c ? '<div class="row"><div class="grow"><h2 class="en" style="font-size:22px">' + E(c.name) + '</h2><span class="mu">' + stageOf(c) + ' · ' + t('مربي الفصل: ', 'Class teacher: ') + '<b style="color:var(--ink)">' + E(nameOf(c.classTeacherId) || '—') + '</b></span></div><button class="btn g" id="edc">' + ic('edit', 's') + t('تعديل الفصل', 'Edit class') + '</button><button class="btn" id="adds">' + ic('plus', 's') + t('إضافة مادة', 'Add subject') + '</button></div>' +
       (subs.length ? '<div class="tw"><table><thead><tr><th>' + t('المادة', 'Subject') + '</th><th>' + t('المعلم', 'Teacher') + '</th><th class="n">' + t('الدرجة النهائية', 'Max') + '</th><th class="n">' + t('الحد الأدنى', 'Min') + '</th><th>' + t('في الشهادة', 'On report') + '</th><th></th></tr></thead><tbody>' +
@@ -251,7 +314,7 @@ function classDialog(c) {
   dialog('<h2>' + (c ? t('تعديل الفصل', 'Edit class') : t('فصل جديد', 'New class')) + '</h2>' +
     '<div class="f"><span class="lb">' + t('القسم (شكل الشهادة)', 'Section (report layout)') + '</span><div class="chips">' + [['en', 'الإنجليزي', 'English'], ['ar', 'العربي', 'Arabic']].map(([k, a, e]) => '<button class="chip' + ((c ? c.section || 'en' : 'en') === k ? ' on' : '') + '" data-sec="' + k + '">' + t(a, e) + '</button>').join('') + '</div></div>' +
     '<div class="f"><label for="cn">' + t('اسم الفصل (كما في الشهادة)', 'Class name (as on the report)') + '</label><input id="cn" dir="auto" maxlength="40" placeholder="Grade 7" value="' + E(c ? c.name : '') + '"></div>' +
-    '<div class="f"><span class="lb">' + t('المرحلة', 'Stage') + '</span><div class="chips" id="stg">' + ['primary', 'lower', 'secondary'].map(k => '<button class="chip' + ((c ? c.stage : 'primary') === k ? ' on' : '') + '" data-k="' + k + '"><span class="se">' + stageName(k) + '</span><span class="sa">' + E(ST().ar.stages[k]) + '</span></button>').join('') + '</div></div>' +
+    '<div class="f"><span class="lb">' + t('المرحلة', 'Stage') + '</span><div class="chips" id="stg">' + ['kg', 'primary', 'lower', 'secondary'].map(k => '<button class="chip' + ((c ? c.stage : 'primary') === k ? ' on' : '') + '" data-k="' + k + '"><span class="se">' + stageName(k) + '</span><span class="sa">' + E(ST().ar.stages[k]) + '</span></button>').join('') + '</div></div>' +
     '<div class="f"><label for="ct" id="ctl">' + t('مربي الفصل (يكتب التعليقات)', 'Class teacher (writes the comments)') + '</label><select id="ct">' + teacherOptions(c && c.classTeacherId) + '</select></div>' +
     '<div class="f"><label for="cs">' + t('الترتيب', 'Order') + '</label><input id="cs" type="number" value="' + (c ? c.sort : D.data.classes.length + 1) + '"></div>' +
     '<div class="acts">' + (c ? '<button class="btn d" data-del>' + ic('trash', 's') + t('حذف', 'Delete') + '</button>' : '') + '<span class="grow"></span><button class="btn g" data-x>' + t('إلغاء', 'Cancel') + '</button><button class="btn" data-ok>' + t('حفظ', 'Save') + '</button></div>', (o, close) => {
@@ -272,15 +335,17 @@ function subjectDialog(c, s) {
     '<div class="grid2" id="mx"><div class="f"><label for="sx">' + t(isAr(c) ? 'الدرجة الكاملة' : 'الدرجة النهائية', 'Max. marks') + '</label><input id="sx" type="number" inputmode="decimal" value="' + (s ? s.max : 50) + '"></div><div class="f"><label for="sm">' + t(isAr(c) ? 'درجة النجاح' : 'الحد الأدنى', isAr(c) ? 'Pass mark' : 'Min. marks') + '</label><input id="sm" type="number" inputmode="decimal" value="' + (s ? s.min : 25) + '"></div></div>' +
     '<p class="mu" id="gnote" style="margin:0;font-size:13px">' + t('تُختار له كلمة التقدير ولا يدخل في المجموع.', 'Given a grade word; not counted in the total.') + '</p>' +
     '<div class="f"><label for="st">' + t('المعلم', 'Teacher') + '</label><select id="st">' + teacherOptions(s && s.teacherId) + '</select></div>' +
-    '<label class="check"><input type="checkbox" id="sc"' + (!s || s.counted ? ' checked' : '') + '><span>' + t('تظهر في الشهادة وتُحسب في المجموع', 'Shown on the report and counted in the total') + '</span></label>' +
+    '<label class="check"><input type="checkbox" id="sc"' + (!s || s.counted ? ' checked' : '') + '><span>' + t('تظهر في الشهادة وتُحسب في المجموع', 'Shown on the report and counted in the total') + '</span></label>' + XT().cwHtml(c, s) +
     '<div class="f"><label for="so">' + t('الترتيب', 'Order') + '</label><input id="so" type="number" value="' + (s ? s.sort : D.data.subsOf(c.id).length + 1) + '"></div>' +
     '<div class="acts">' + (s ? '<button class="btn d" data-del>' + ic('trash', 's') + t('حذف', 'Delete') + '</button>' : '') + '<span class="grow"></span><button class="btn g" data-x>' + t('إلغاء', 'Cancel') + '</button><button class="btn" data-ok>' + t('حفظ', 'Save') + '</button></div>', (o, close) => {
     $('[data-x]', o).onclick = close;
-    const kd = () => { $$('[data-kind]', o).forEach(x => x.classList.toggle('on', x.dataset.kind === kind)); $('#mx', o).hidden = kind === 'grade'; $('#gnote', o).hidden = kind !== 'grade'; };
+    const kd = () => { $$('[data-kind]', o).forEach(x => x.classList.toggle('on', x.dataset.kind === kind)); $('#mx', o).hidden = kind === 'grade'; $('#gnote', o).hidden = kind !== 'grade'; $('#cwbox', o).hidden = kind === 'grade'; };
+    const cwb = XT().cwBind(o, c);
     $$('[data-kind]', o).forEach(b => b.onclick = () => { kind = b.dataset.kind; kd(); }); kd();
     // the pass mark follows half the full mark until it is typed
     let touched = !!s; $('#sm', o).oninput = () => { touched = true; }; $('#sx', o).oninput = () => { if (!touched) $('#sm', o).value = Math.round(+$('#sx', o).value / 2 * 2) / 2 || ''; };
-    $('[data-ok]', o).onclick = async () => { await run(() => api('saveSubject', { id: s && s.id, classId: c.id, kind, name: $('#sn', o).value, max: $('#sx', o).value, min: $('#sm', o).value, teacherId: +$('#st', o).value || null, counted: $('#sc', o).checked, sort: +$('#so', o).value })); close(); await load(D.data.term.id); render(); };
+    $('[data-ok]', o).onclick = async () => { const r = await run(() => api('saveSubject', { id: s && s.id, classId: c.id, kind, name: $('#sn', o).value, max: $('#sx', o).value, min: $('#sm', o).value, teacherId: +$('#st', o).value || null, counted: $('#sc', o).checked, sort: +$('#so', o).value, cw: cwb.get(), cwAll: cwb.all() })); close();
+      if (r && r.others) toast(t('طُبّقت أعمال السنة على ' + r.others + ' فصول أخرى', 'Coursework applied to ' + r.others + ' other classes')); await load(D.data.term.id); render(); };
     const del = $('[data-del]', o); if (del) del.onclick = async () => { close(); if (!(await confirmBox(t('حذف مادة «' + E(s.name) + '» ودرجاتها؟', 'Delete “' + E(s.name) + '” and its marks?'), t('حذف', 'Delete'), true))) return; await run(() => api('deleteSubject', { id: s.id })); await load(D.data.term.id); render(); };
   });
 }
@@ -288,7 +353,7 @@ function subjectDialog(c, s) {
 SCREENS.teachers = async p => {
   const d = D.data, q = (p.q || '').toLowerCase();
   const users = d.users.filter(u => !q || (u.name + ' ' + u.username).toLowerCase().includes(q));
-  const roleName = (r, u) => r === 'admin' && u && scopeOf(u) ? E(scopeLabel(u)) : ({ admin: t('مدير', 'Principal'), teacher: t('معلم', 'Teacher'), print: t('طباعة', 'Printing') })[r];
+  const roleName = (r, u) => [({ admin: t('مدير النظام', 'System admin'), teacher: t('معلم', 'Teacher'), print: t('طباعة', 'Printing') })[r]].concat(u.scope && u.scope.principal ? [t('مدير المدرسة', 'Principal')] : [], dirKey(u) ? [E(dirLabel(u))] : []).map(x => '<span class="tag' + (x === E(dirLabel(u)) ? ' wa' : '') + '" style="margin:2px">' + x + '</span>').join('');
   const body = '<section class="c pad col"><div class="row"><h2 class="grow">' + t('الحسابات', 'Accounts') + ' (' + d.users.length + ')</h2><label class="row" style="gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--field)">' + ic('search', 's') + '<input id="q" aria-label="' + t('بحث', 'Search') + '" placeholder="' + t('بحث', 'Search') + '" value="' + E(p.q || '') + '" style="border:none;outline:none;background:none;width:140px"></label><button class="btn" id="addu">' + ic('plus', 's') + t('حساب جديد', 'New account') + '</button></div>' +
     '<div class="tw"><table><thead><tr><th>' + t('الاسم', 'Name') + '</th><th>' + t('الدخول', 'Username') + '</th><th>' + t('النوع', 'Role') + '</th><th>' + t('المواد والفصول', 'Subjects & classes') + '</th><th>' + t('مربي فصل', 'Class teacher') + '</th><th></th></tr></thead><tbody>' +
     users.map(u => { const subs = d.subjects.filter(s => s.teacherId === u.id), cts = d.classes.filter(c => c.classTeacherId === u.id);
@@ -304,19 +369,20 @@ function userDialog(u) {
   dialog('<h2>' + (u ? t('تعديل الحساب', 'Edit account') : t('حساب جديد', 'New account')) + '</h2>' +
     '<div class="f"><label for="un">' + t('الاسم', 'Name') + '</label><input id="un" maxlength="80" value="' + E(u ? u.name : '') + '"></div>' +
     '<div class="f"><label for="uu">' + t('اسم الدخول', 'Username') + '</label><input id="uu" dir="ltr" maxlength="40" autocapitalize="off" value="' + E(u ? u.username : '') + '" placeholder="sara.m"></div>' +
-    '<div class="f"><span class="lb">' + t('نوع الحساب', 'Role') + '</span><div class="chips" id="ur">' + [['teacher', 'معلم', 'Teacher'], ['print', 'طباعة', 'Printing'], ['admin', 'مدير', 'Principal']].map(([k, a, e]) => '<button class="chip' + ((u ? u.role : 'teacher') === k ? ' on' : '') + '" data-r="' + k + '">' + t(a, e) + '</button>').join('') + '</div></div>' +
-    '<div class="f" id="scp"><label for="us">' + t('صلاحية المدير: ماذا يرى', 'What this principal sees') + '</label><select id="us" class="inp" style="width:100%"' + (u && u.id === me ? ' disabled' : '') + '>' + SCOPES().map(([k, a, e]) => '<option value="' + k + '"' + (scopeKey(u) === k ? ' selected' : '') + '>' + E(t(a, e)) + '</option>').join('') + '</select></div>' +
+    '<div class="f"><span class="lb">' + t('نوع الحساب', 'Role') + '</span><div class="chips" id="ur">' + [['teacher', 'معلم', 'Teacher'], ['print', 'طباعة', 'Printing'], ['admin', 'مدير النظام', 'System admin']].map(([k, a, e]) => '<button class="chip' + ((u ? u.role : 'teacher') === k ? ' on' : '') + '" data-r="' + k + '"' + (u && u.id === me && k !== 'admin' ? ' disabled' : '') + '>' + t(a, e) + '</button>').join('') + '</div><small class="mu">' + t('مدير النظام يدير الفصول والحسابات والطلاب والإعدادات. الصلاحيات التالية اختيارية لأي حساب.', 'The system admin manages classes, accounts, students and settings. The permissions below are optional for any account.') + '</small></div>' +
+    '<div class="f" id="scp"><span class="lb">' + t('صلاحيات المراجعة', 'Review permissions') + '</span><label class="check"><input type="checkbox" id="upr"' + (u && u.scope && u.scope.principal ? ' checked' : '') + '><span>' + t('مدير المدرسة: يرى كل شيء، ويعتمد الشهادات اعتماداً نهائياً أو يعيد للمدير الأكاديمي مع ملاحظة', 'Principal: sees everything; gives the final approval of reports, or returns to the academic director with a note') + '</span></label>' +
+    '<label for="us" class="mu" style="font-size:13px;margin-top:6px">' + t('المدير الأكاديمي / مدير المرحلة: يرى صفوف مرحلته، يعدّل ما أرسله المعلمون أو يعيده إليهم، ويعتمده للمدير', 'Academic / stage director: sees its classes; corrects or returns what teachers sent, and approves it on to the principal') + '</label><select id="us" class="inp" style="width:100%">' + DIRS().map(([k, a, e]) => '<option value="' + k + '"' + (dirKey(u) === k ? ' selected' : '') + '>' + E(t(a, e)) + '</option>').join('') + '</select></div>' +
     '<div id="assign"><div class="f"><span class="lb">' + t('المواد والفصول التي يدرّسها (يمكن أكثر من مادة وأكثر من فصل)', 'Subjects and classes taught (any number)') + '</span>' + (groups || '<p class="mu" style="margin:0">' + t('أضف الفصول والمواد أولاً', 'Add classes and subjects first') + '</p>') + '</div>' +
     '<div class="f" style="margin-top:10px"><span class="lb">' + t('مربي فصل', 'Class teacher of') + '</span><div class="chips">' + d.classes.map(c => '<label class="chip" style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-ct="' + c.id + '"' + (u && c.classTeacherId === u.id ? ' checked' : '') + ' style="accent-color:#B97A1C">' + E(c.name) + '</label>').join('') + '</div></div></div>' +
     (u ? '<label class="check"><input type="checkbox" id="ua"' + (u.active ? ' checked' : '') + (u.id === me ? ' disabled' : '') + '><span>' + t('الحساب فعّال', 'Account active') + '</span></label>' : '<div class="note">' + ic('key', 's') + t('تُنشأ كلمة مرور مؤقتة يغيّرها صاحب الحساب عند أول دخول.', 'A temporary password is created; the user changes it at first sign-in.') + '</div>') +
     '<div class="acts">' + (u ? '<button class="btn g" data-reset>' + ic('key', 's') + t('كلمة مرور جديدة', 'New password') + '</button>' : '') + '<span class="grow"></span><button class="btn g" data-x>' + t('إلغاء', 'Cancel') + '</button><button class="btn" data-ok>' + t('حفظ', 'Save') + '</button></div>', (o, close) => {
     let role = u ? u.role : 'teacher';
-    const showAssign = () => { $('#assign', o).style.display = role === 'print' ? 'none' : ''; $('#scp', o).style.display = role === 'admin' ? '' : 'none'; };
+    const showAssign = () => { $('#assign', o).style.display = role === 'print' ? 'none' : ''; $('#scp', o).style.display = role === 'print' ? 'none' : ''; };
     $$('[data-r]', o).forEach(b => b.onclick = () => { role = b.dataset.r; $$('[data-r]', o).forEach(x => x.classList.toggle('on', x === b)); showAssign(); }); showAssign();
     $$('[data-sub]', o).forEach(x => x.onchange = () => x.parentElement.classList.toggle('on', x.checked));
     $('[data-x]', o).onclick = close;
     $('[data-ok]', o).onclick = async () => {
-      const r = await run(() => api('saveUser', { id: u && u.id, name: $('#un', o).value, username: $('#uu', o).value, role, scope: role === 'admin' ? scopeFromKey($('#us', o).value) : {}, active: u ? $('#ua', o).checked : true }));
+      const r = await run(() => api('saveUser', { id: u && u.id, name: $('#un', o).value, username: $('#uu', o).value, role, scope: role === 'print' ? {} : { principal: $('#upr', o).checked, director: dirFromKey($('#us', o).value) }, active: u ? $('#ua', o).checked : true }));
       const uid = r.user.id;
       if (role !== 'print') {
         for (const x of $$('[data-sub]', o)) { const s = d.subjects.find(z => z.id === +x.dataset.sub), want = x.checked; if (want && s.teacherId !== uid) await run(() => api('saveSubject', Object.assign({}, s, { teacherId: uid }))); else if (!want && s.teacherId === uid) await run(() => api('saveSubject', Object.assign({}, s, { teacherId: null }))); }
@@ -409,21 +475,23 @@ SCREENS.marks = async p => {
   const d = D.data, c = pickClass(p);
   if (!c) return { title: t('الدرجات', 'Marks'), body: noClasses() };
   const subs = d.subsOf(c.id), studs = d.studsOf(c.id), st = ST();
-  const head = subs.map(s => { const e = entered(s); return '<th class="n en">' + E(s.name) + '<br><span style="font-weight:400">' + (s.kind === 'grade' ? t('تقدير', 'Grade') : '/' + s.max) + '</span> ' + (d.sb.has(s.id) ? '<button class="tag ok" data-reopen="' + s.id + '" title="' + t('إعادة فتح للمعلم', 'Reopen for the teacher') + '" style="border:none;cursor:pointer">' + ic('lock', 's') + '</button>' : '<span class="tag wa">' + e.done + '/' + e.need + '</span>') + '</th>'; }).join('');
+  const head = subs.map(s => { const e = entered(s); return '<th class="n en">' + E(s.name) + '<br><span style="font-weight:400">' + (s.kind === 'grade' ? t('تقدير', 'Grade') : '/' + s.max) + (s.cw && s.cw.on ? ' <span class="tag wa" title="' + t('أعمال السنة + الامتحان النهائي', 'Coursework + final exam') + '">' + s.cw.weight + '+' + (s.max - s.cw.weight) + '</span>' : '') + '</span> ' + (d.sbs.get(s.id) ? unitTag(d.sbs.get(s.id)) : '<span class="tag wa">' + e.done + '/' + e.need + '</span>') + (subWriter(s) ? ' ' + ic('edit', 's') : '') + '</th>'; }).join('');
   const rows = studs.map(s => { const r = result(s), ex = new Set(s.exempt || []);
     return '<tr><td class="en" style="white-space:nowrap"><b>' + E(s.name) + '</b>' + (d.ap.has(s.id) ? ' <span class="tag ok">' + ic('check', 's') + '</span>' : '') + '</td>' + subs.map(sb => { if (ex.has(sb.id)) return '<td class="n mu">' + t('معفى', 'Exempt') + '</td>';
       const m = d.mk.get(s.id + ':' + sb.id), row = r.rows.find(x => x.subject.id === sb.id); const fail = row && row.fail;
+      if (row && row.cw) return '<td class="n en cell' + (fail ? ' fail' : '') + '" data-cell="' + s.id + ':' + sb.id + '" tabindex="0" title="' + t('أعمال السنة ', 'Coursework ') + (row.cw.score == null ? '—' : row.cw.score) + ' + ' + t('النهائي ', 'exam ') + (row.exam == null ? '—' : row.exam) + '">' + (m && m.abs ? '<span class="tag">Abs</span>' : row.value != null ? OozCalc.fmt(row.value, 2) + '<br><small class="mu">' + OozCalc.fmt(row.cw.score, 2) + '+' + OozCalc.fmt(row.exam, 2) + '</small>' : '<span class="mu">' + (row.cw.score != null ? OozCalc.fmt(row.cw.score, 2) + '+—' : row.exam != null ? '—+' + OozCalc.fmt(row.exam, 2) : '—') + '</span>') + '</td>';
       return '<td class="n en cell' + (fail ? ' fail' : '') + '" data-cell="' + s.id + ':' + sb.id + '" tabindex="0">' + (m && m.abs ? '<span class="tag">Abs</span>' : m && m.grade ? E(m.grade) : m && m.value != null ? OozCalc.fmt(m.value, 2) : '<span class="mu">—</span>') + '</td>'; }).join('') +
       '<td class="n en"><b>' + OozCalc.fmt(r.total.got, 2) + '/' + r.total.max + '</b></td><td class="n en' + (r.total.fail ? ' fail' : '') + '"><b>' + (r.total.pct == null ? '' : OozCalc.show(st, r.total.pct) + '%') + '</b></td><td class="n en' + (r.total.fail ? ' fail' : '') + '"><b>' + (r.total.grade || '') + '</b></td></tr>'; }).join('');
   const body = '<div class="row">' + classSelect('cls', c.id) + '<span class="grow"></span><button class="btn g" id="xl">' + ic('dl', 's') + 'Excel</button><button class="btn" id="torev">' + ic('rep', 's') + t('المراجعة والاعتماد', 'Review & approve') + '</button></div>' +
     (studs.length && subs.length ? '<section class="c" style="padding:6px 6px 0"><div class="tw"><table><thead><tr><th>' + t('الطالب', 'Student') + '</th>' + head + '<th class="n">' + t('المجموع', 'Total') + '</th><th class="n">' + t('النسبة', '%') + '</th><th class="n">' + t('التقدير', 'Grade') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>' : '<div class="empty">' + t('أضف الطلاب والمواد لهذا الفصل', 'Add students and subjects to this class') + '</div>') +
-    '<div class="row mu" style="font-size:13px;gap:16px"><span><b style="color:var(--red)">' + t('أحمر', 'Red') + '</b> = ' + (st.failRule === 'min' ? t('تحت الحد الأدنى', 'below the minimum') : t('تقدير ', 'grade ') + OozCalc.lowest(st).g) + '</span><span><b>Abs</b> = ' + t('غائب', 'absent') + '</span><span>' + ic('lock', 's') + ' = ' + t('أرسلها المعلم (اضغط لإعادة فتحها له)', 'sent by the teacher (tap to reopen)') + '</span><span>' + t('اضغط أي درجة لتعديلها. كل تعديل يُسجَّل.', 'Tap a mark to change it. Every change is logged.') + '</span></div>';
+    '<div class="row mu" style="font-size:13px;gap:16px"><span><b style="color:var(--red)">' + t('أحمر', 'Red') + '</b> = ' + (st.failRule === 'min' ? t('تحت الحد الأدنى', 'below the minimum') : t('تقدير ', 'grade ') + OozCalc.lowest(st).g) + '</span><span><b>Abs</b> = ' + t('غائب', 'absent') + '</span><span>' + ic('edit', 's') + ' = ' + t('المادة عندك الآن: اضغط أي درجة لتعديلها (كل تعديل يُسجَّل)، واعتمدها أو أعدها من «المراجعة والاعتماد»', 'with you now: tap a mark to change it (every change is logged); approve or return it in Review') + '</span></div>';
   return { title: t('الدرجات', 'Marks'), sub: t('تتجمع هنا من حسابات المعلمين', 'Collected from the teachers’ accounts'), body, bind(m) {
     $('#cls', m).onchange = e => { D.lastClass = +e.target.value; D.view.params = { classId: +e.target.value }; render(); };
     $('#torev', m).onclick = () => { D.lastClass = c.id; tab('review'); };
     $('#xl', m).onclick = () => exportMarks(c);
-    $$('[data-reopen]', m).forEach(b => b.onclick = async () => { const s = d.subjects.find(x => x.id === +b.dataset.reopen); if (!(await confirmBox(t('إعادة فتح ' + E(s.name) + ' للمعلم ليعدّل ويرسل من جديد؟', 'Reopen ' + E(s.name) + ' so the teacher can edit and send again?')))) return; await run(() => api('reopenMarks', { termId: d.term.id, subjectId: s.id })); await load(d.term.id); render(); });
-    $$('[data-cell]', m).forEach(td => { const open = () => { const [sid, sbid] = td.dataset.cell.split(':').map(Number); markDialog(d.stu.get(sid), d.subjects.find(x => x.id === sbid)); }; td.onclick = open; td.onkeydown = e => { if (e.key === 'Enter') open(); }; });
+    $$('[data-cell]', m).forEach(td => { const open = () => { const [sid, sbid] = td.dataset.cell.split(':').map(Number), sb = d.subjects.find(x => x.id === sbid);
+      if (!subWriter(sb)) return toast(d.sbs.get(sb.id) ? t('هذه المادة ', 'This subject is ') + t(UNIT[d.sbs.get(sb.id).state][1], UNIT[d.sbs.get(sb.id).state][2].toLowerCase()) : t('لم يرسلها المعلم بعد', 'The teacher has not sent it yet'));
+      (sb.cw && sb.cw.on ? XT().cwDialog : markDialog)(d.stu.get(sid), sb); }; td.onclick = open; td.onkeydown = e => { if (e.key === 'Enter') open(); }; });
   } };
 };
 function markDialog(s, sb) {
@@ -445,37 +513,68 @@ async function exportMarks(c) {
 }
 
 function marksTable(r, ar) {
+  if (r.rows.some(x => x.cw)) return marksTableCw(r, ar);
   const st = ST(), H = ar ? ['المادة', 'الكاملة', 'النجاح', 'الدرجة', '%', 'التقدير', 'المجموع'] : ['Subject', 'Max', 'Min', 'Marks', '%', 'Grade', 'Total'];
   return '<div class="tw"><table><thead><tr><th>' + H[0] + '</th><th class="n">' + H[1] + '</th><th class="n">' + H[2] + '</th><th class="n">' + H[3] + '</th><th class="n">%</th><th class="n">' + H[5] + '</th></tr></thead><tbody>' +
     r.rows.map(x => x.kind === 'grade' ? '<tr><td class="en">' + E(x.subject.name) + '</td><td class="n mu" colspan="2">' + t('تقدير', 'Grade') + '</td><td class="n" colspan="3"><b>' + (x.abs ? 'Abs' : E(x.word || '—')) + '</b></td></tr>' : '<tr><td class="en">' + E(x.subject.name) + '</td><td class="n en">' + x.max + '</td><td class="n en">' + x.min + '</td><td class="n en' + (x.fail ? ' fail' : '') + '">' + (x.abs ? '<b>Abs</b>' : x.value == null ? '<span class="mu">—</span>' : OozCalc.fmt(x.value, 2)) + '</td><td class="n en' + (x.fail ? ' fail' : '') + '">' + (x.abs ? '—' : OozCalc.show(st, x.pct)) + '</td><td class="n en' + (x.fail ? ' fail' : '') + '"><b>' + (x.abs ? '—' : x.grade || '') + '</b></td></tr>').join('') +
     '<tr><td><b>' + H[6] + '</b></td><td class="n en"><b>' + r.total.max + '</b></td><td class="n en">' + r.total.min + '</td><td class="n en"><b>' + OozCalc.fmt(r.total.got, 2) + '</b></td><td class="n en' + (r.total.fail ? ' fail' : '') + '"><b>' + (r.total.pct == null ? '' : OozCalc.show(st, r.total.pct) + '%') + '</b></td><td class="n en' + (r.total.fail ? ' fail' : '') + '"><b>' + (r.total.grade || '') + '</b></td></tr></tbody></table></div>' +
     (r.exempt.length ? '<p class="mu" style="margin:6px 0 0;font-size:13px">' + t('معفى من: ', 'Exempt from: ') + r.exempt.map(s => E(s.name)).join(', ') + '</p>' : '');
 }
+/* 2.7: the same table with the coursework and the final exam beside the subject's mark */
+function marksTableCw(r, ar) {
+  const st = ST(), f = v => v == null ? '<span class="mu">—</span>' : OozCalc.fmt(v, 2);
+  return '<div class="tw"><table><thead><tr><th>' + (ar ? 'المادة' : 'Subject') + '</th><th class="n">' + (ar ? 'الكاملة' : 'Max') + '</th><th class="n">' + (ar ? 'أعمال السنة' : 'Coursework') + '</th><th class="n">' + (ar ? 'النهائي' : 'Exam') + '</th><th class="n">' + (ar ? 'الدرجة' : 'Marks') + '</th><th class="n">%</th><th class="n">' + (ar ? 'التقدير' : 'Grade') + '</th></tr></thead><tbody>' +
+    r.rows.map(x => x.kind === 'grade' ? '<tr><td class="en">' + E(x.subject.name) + '</td><td class="n mu" colspan="4">' + t('تقدير', 'Grade') + '</td><td class="n" colspan="2"><b>' + (x.abs ? 'Abs' : E(x.word || '—')) + '</b></td></tr>'
+      : '<tr><td class="en">' + E(x.subject.name) + '</td><td class="n en">' + x.max + '</td><td class="n en">' + (x.cw ? f(x.cw.score) + '<small class="mu">/' + x.cw.weight + '</small>' : '<span class="mu">—</span>') + '</td><td class="n en">' + (x.abs ? '<b>Abs</b>' : x.cw ? f(x.exam) + '<small class="mu">/' + x.cw.exam + '</small>' : f(x.value)) + '</td><td class="n en' + (x.fail ? ' fail' : '') + '"><b>' + (x.abs ? 'Abs' : f(x.value)) + '</b></td><td class="n en' + (x.fail ? ' fail' : '') + '">' + (x.abs || x.pct == null ? '—' : OozCalc.show(st, x.pct)) + '</td><td class="n en' + (x.fail ? ' fail' : '') + '"><b>' + (x.abs ? '—' : x.grade || '') + '</b></td></tr>').join('') +
+    '<tr><td><b>' + (ar ? 'المجموع' : 'Total') + '</b></td><td class="n en"><b>' + r.total.max + '</b></td><td></td><td></td><td class="n en"><b>' + OozCalc.fmt(r.total.got, 2) + '</b></td><td class="n en' + (r.total.fail ? ' fail' : '') + '"><b>' + (r.total.pct == null ? '' : OozCalc.show(st, r.total.pct) + '%') + '</b></td><td class="n en' + (r.total.fail ? ' fail' : '') + '"><b>' + (r.total.grade || '') + '</b></td></tr></tbody></table></div>' +
+    (r.exempt.length ? '<p class="mu" style="margin:6px 0 0;font-size:13px">' + t('معفى من: ', 'Exempt from: ') + r.exempt.map(s => E(s.name)).join(', ') + '</p>' : '');
+}
+SCREENS.remarks = async p => XT().screen(p);
 SCREENS.review = async p => {
   const d = D.data, c = pickClass(p);
   if (!c) return { title: t('المراجعة والاعتماد', 'Review & approve'), body: noClasses() };
   const studs = d.studsOf(c.id); const sel = studs.find(s => s.id === +p.studentId) || studs[0];
-  const info = s => { const r = result(s), w = warningsFor(s).filter(x => x.type !== 'empty'), cm = (d.cm.get(s.id) || {}); return isAr(c) ? { r, w: [], cm: {}, ready: r.complete } : { r, w, cm, ready: r.complete && !!(cm.text || '').trim() && !cm.returned }; };
-  const tagOf = s => { const i = info(s); if (d.ap.has(s.id)) return '<span class="tag ok">' + ic('check', 's') + t('معتمد', 'Approved') + '</span>'; if (!i.r.complete) return '<span class="tag wa">' + t('درجات ناقصة', 'Marks missing') + '</span>'; if (i.cm.returned) return '<span class="tag in">' + t('أُرجع للمعلم', 'Returned') + '</span>'; if (!isAr(c) && !(i.cm.text || '').trim()) return '<span class="tag wa">' + t('بلا تعليق', 'No comment') + '</span>'; if (i.w.length) return '<span class="tag bad">' + t('تنبيه', 'Check') + '</span>'; return '<span class="tag in">' + t('جاهز', 'Ready') + '</span>'; };
+  // 2.8: the final approval needs every subject (and the class's comments) with the principal
+  const needClass = !!c.classTeacherId && (!isAr(c) || XT().items().length > 0), crow = d.crs.get(c.id);
+  const unitsIn = s => d.subsOf(c.id).filter(sb => !(s.exempt || []).includes(sb.id)).every(sb => !sb.teacherId || (d.sbs.get(sb.id) || {}).state === 'principal') && (!needClass || (crow || {}).state === 'principal');
+  const info = s => { const r = result(s), w = warningsFor(s).filter(x => x.type !== 'empty'), cm = (d.cm.get(s.id) || {}), u = unitsIn(s); return isAr(c) ? { r, w: [], cm: {}, u, ready: r.complete && u } : { r, w, cm, u, ready: r.complete && u && !!(cm.text || '').trim() && !cm.returned }; };
+  const chief = isPrincipal();
+  const units = d.subsOf(c.id).map(sb => ({ kind: 'subject', id: sb.id, name: sb.name, who: sb.teacherId ? nameOf(sb.teacherId) : '', row: d.sbs.get(sb.id), free: !sb.teacherId }))
+    .concat(needClass ? [{ kind: 'class', id: c.id, name: isAr(c) ? t('السلوك والملاحظات', 'Behaviour & remarks') : t('التعليقات والسلوك', 'Comments & remarks'), who: nameOf(c.classTeacherId), row: crow }] : []);
+  const backTo = row => row.state === 'principal' && d.dir.has(c.id) ? t('المدير الأكاديمي', 'the academic director') : t('المعلم', 'the teacher');
+  const mineU = units.filter(u => holds(u.row, c) && u.row.state === 'director');
+  const unitsHtml = '<section class="c pad col" style="gap:0"><div class="row" style="margin-bottom:6px"><h2 class="grow">' + t('مسار الاعتماد', 'Approval path') + '</h2>' + (mineU.length ? '<button class="btn sm" id="uall">' + ic('check', 's') + t('اعتماد ما عندي للمدير (' + mineU.length + ')', 'Approve mine on (' + mineU.length + ')') + '</button>' : '') + '</div>' +
+    units.map(u => '<div class="row" style="border-top:1px solid var(--line);padding:8px 0;gap:8px;align-items:flex-start"><span class="grow"><b class="en">' + E(u.name) + '</b>' + (u.who ? ' <small class="mu">· ' + E(u.who) + '</small>' : '') +
+      (u.row && u.row.note ? '<br><small style="color:var(--red)">' + ic('chat', 's') + ' ' + (u.row.by ? E(nameOf(u.row.by)) + ': ' : '') + E(u.row.note) + '</small>' : '') + '</span>' +
+      (u.free ? '<span class="tag">' + t('بلا معلم: يُدخلها المدير', 'No teacher: entered by the principal') + '</span>' : unitTag(u.row)) +
+      (holds(u.row, c) ? (u.row.state === 'director' ? '<button class="btn sm" data-ua="approve" data-uk="' + u.kind + '" data-ui="' + u.id + '">' + ic('check', 's') + t('اعتماد للمدير', 'Approve on') + '</button>' : '') + '<button class="btn g sm" data-ua="return" data-uk="' + u.kind + '" data-ui="' + u.id + '" data-to="' + E(backTo(u.row)) + '">' + ic('undo', 's') + t('إعادة إلى ', 'Return to ') + backTo(u.row) + '</button>' : '') + '</div>').join('') + '</section>';
+  const tagOf = s => { const i = info(s); if (d.ap.has(s.id)) return '<span class="tag ok">' + ic('check', 's') + t('معتمد', 'Approved') + '</span>'; if (!i.r.complete) return '<span class="tag wa">' + t('درجات ناقصة', 'Marks missing') + '</span>'; if (!i.u) return '<span class="tag">' + t('لم تصل للمدير', 'Not with the principal yet') + '</span>'; if (i.cm.returned) return '<span class="tag in">' + t('أُرجع للمعلم', 'Returned') + '</span>'; if (!isAr(c) && !(i.cm.text || '').trim()) return '<span class="tag wa">' + t('بلا تعليق', 'No comment') + '</span>'; if (i.w.length) return '<span class="tag bad">' + t('تنبيه', 'Check') + '</span>'; return '<span class="tag in">' + t('جاهز', 'Ready') + '</span>'; };
   const ready = studs.filter(s => !d.ap.has(s.id) && info(s).ready);
   let det = '';
   if (sel) { const i = info(sel), ap = d.ap.has(sel.id);
+    const rms = XT().items().map(x => ({ x, r: d.rm.get(sel.id + ':' + x.id) }));
     det = '<div class="row"><div class="grow"><h2 class="en" style="font-size:21px">' + E(sel.name) + '</h2><span class="mu en">' + E(c.name) + ' · ' + stageOf(c) + '</span></div><div class="sumg"><b>' + (i.r.total.pct == null ? '—' : OozCalc.show(ST(), i.r.total.pct) + '%') + '</b><span>' + (isAr(c) ? E(i.r.total.label || '—') : 'Grade ' + (i.r.total.grade || '—')) + '</span></div></div>' + marksTable(i.r, isAr(c)) +
+      (rms.length ? '<div class="rmrev">' + rms.map(({ x, r }) => '<div class="row" style="gap:8px;flex-wrap:nowrap"><b style="color:var(--goldd);white-space:nowrap">' + E(XT().rName(x, c)) + '</b><span class="grow" dir="auto">' + (r && (r.choice || r.note) ? E(XT().rText(r, c)) : '<span class="mu">—</span>') + '</span></div>').join('') + '<button class="btn g sm" id="edrm" style="align-self:flex-start">' + ic('edit', 's') + t('تعديل', 'Edit') + '</button></div>' : '') +
       (isAr(c) ? '' : '<div class="col" style="gap:8px"><div class="row"><b>Comment</b><span class="mu" style="font-size:13px">' + t('كتبه: ', 'By: ') + E(nameOf(c.classTeacherId) || t('مربي الفصل', 'class teacher')) + '</span></div>' +
       (i.cm.text ? '<div class="comment">' + highlight(i.cm.text, i.w) + '</div>' : '<div class="empty" style="padding:18px">' + t('لم يُكتب تعليق بعد', 'No comment yet') + '</div>') +
       (i.cm.returned ? '<div class="note">' + ic('chat', 's') + t('أُرجع للمعلم: ', 'Returned to the teacher: ') + E(i.cm.returned) + '</div>' : '') +
       i.w.map(w => '<div class="note bad">' + ic('warn', 's') + '<span>' + E(warnText(w)) + '</span></div>').join('') + '</div>') +
-      '<div class="row">' + (ap ? '<span class="tag ok" style="min-height:36px">' + ic('check', 's') + t('معتمد ويظهر في الطباعة', 'Approved: ready to print') + '</span><span class="grow"></span><button class="btn g" id="unap">' + ic('undo', 's') + t('إلغاء الاعتماد', 'Undo approval') + '</button>'
-        : (isAr(c) ? '' : '<button class="btn g" id="ret">' + ic('chat', 's') + t('إرجاع مع ملاحظة', 'Return with a note') + '</button><button class="btn g" id="edcm">' + ic('edit', 's') + t('تعديل التعليق', 'Edit comment') + '</button>') + '<span class="grow"></span><button class="btn" id="ap1"' + (i.r.complete ? '' : ' disabled') + '>' + ic('check', 's') + t('اعتماد ', 'Approve ') + E(sel.name.split(' ')[0]) + '</button>') + '</div>'; }
-  const body = '<div class="row">' + classSelect('cls', c.id) + '<span class="tag" style="min-height:32px">' + studs.filter(s => d.ap.has(s.id)).length + ' / ' + studs.length + ' ' + t('معتمد', 'approved') + '</span><span class="grow"></span><button class="btn" id="apall"' + (ready.length ? '' : ' disabled') + '>' + ic('lock', 's') + t('اعتماد الجاهزين (' + ready.length + ')', 'Approve ready (' + ready.length + ')') + '</button></div>' +
+      '<div class="row">' + (ap ? '<span class="tag ok" style="min-height:36px">' + ic('check', 's') + t('معتمد ويظهر في الطباعة', 'Approved: ready to print') + '</span><span class="grow"></span>' + (chief ? '<button class="btn g" id="unap">' + ic('undo', 's') + t('إلغاء الاعتماد', 'Undo approval') + '</button>' : '')
+        : (isAr(c) || !holds(crow, c) ? '' : '<button class="btn g" id="ret">' + ic('chat', 's') + t('إرجاع مع ملاحظة', 'Return with a note') + '</button><button class="btn g" id="edcm">' + ic('edit', 's') + t('تعديل التعليق', 'Edit comment') + '</button>') + '<span class="grow"></span>' + (chief ? '<button class="btn" id="ap1"' + (i.ready || (isAr(c) && i.r.complete && i.u) ? '' : ' disabled') + '>' + ic('check', 's') + t('اعتماد نهائي لـ ', 'Final approval: ') + E(sel.name.split(' ')[0]) + '</button>' : '<span class="mu" style="font-size:13px">' + t('الاعتماد النهائي للشهادات عند المدير', 'The principal gives the final approval') + '</span>')) + '</div>'; }
+  const body = '<div class="row">' + classSelect('cls', c.id) + '<span class="tag" style="min-height:32px">' + studs.filter(s => d.ap.has(s.id)).length + ' / ' + studs.length + ' ' + t('معتمد', 'approved') + '</span><span class="grow"></span>' + (chief ? '<button class="btn" id="apall"' + (ready.length ? '' : ' disabled') + '>' + ic('lock', 's') + t('اعتماد نهائي للجاهزين (' + ready.length + ')', 'Final approval of ready (' + ready.length + ')') + '</button>' : '') + '</div>' + unitsHtml +
     (studs.length ? '<div class="split"><section class="c pad side"><div class="list">' + studs.map(s => '<button class="li' + (sel && s.id === sel.id ? ' on' : '') + '" data-st="' + s.id + '"><span class="mid"><b class="en ltr">' + E(s.name) + '</b></span>' + tagOf(s) + '</button>').join('') + '</div></section><section class="c pad main col">' + det + '</section></div>' : '<div class="empty">' + t('لا يوجد طلاب', 'No students') + '</div>');
   return { title: t('المراجعة والاعتماد', 'Review & approve'), sub: t('المعتمد فقط يظهر في حساب الطباعة', 'Only approved results reach the printing account'), body, bind(m) {
     $('#cls', m).onchange = e => { D.lastClass = +e.target.value; D.view.params = { classId: +e.target.value }; render(); };
     $$('[data-st]', m).forEach(b => b.onclick = () => { D.view.params = { classId: c.id, studentId: +b.dataset.st }; render(); });
     const re = async () => { await load(d.term.id); render(); };
+    const unitAct = async (kind, id, action, to) => { let note = ''; if (action === 'return') { note = await askText(t('إعادة إلى ', 'Return to ') + to, t('ملاحظتك', 'Your note')); if (!note) return; }
+      await run(() => api('review', { termId: d.term.id, kind, id, action, note }), action === 'approve' ? t('اعتُمدت وأُرسلت للمدير', 'Approved on to the principal') : t('أُعيدت مع ملاحظتك', 'Returned with your note')); };
+    $$('[data-ua]', m).forEach(b => b.onclick = async () => { await unitAct(b.dataset.uk, +b.dataset.ui, b.dataset.ua, b.dataset.to); re(); });
+    const ua = $('#uall', m); if (ua) ua.onclick = async () => { if (!(await confirmBox(t('اعتماد ' + mineU.length + ' وإرسالها للمدير؟', 'Approve ' + mineU.length + ' on to the principal?')))) return; for (const u of mineU) await run(() => api('review', { termId: d.term.id, kind: u.kind, id: u.id, action: 'approve' })); toast(t('تم', 'Done')); re(); };
     const aa = $('#apall', m); if (aa) aa.onclick = async () => { const warn = ready.filter(s => info(s).w.length); if (!(await confirmBox(t('اعتماد ' + ready.length + ' طالباً من ' + E(c.name) + '؟', 'Approve ' + ready.length + ' students in ' + E(c.name) + '?') + (warn.length ? '<br><b style="color:var(--red)">' + t(warn.length + ' منهم عليهم تنبيه في التعليق.', warn.length + ' of them have a comment warning.') + '</b>' : '')))) return; await run(() => api('approve', { termId: d.term.id, studentIds: ready.map(s => s.id) }), t('تم الاعتماد', 'Approved')); re(); };
     if (!sel) return;
     const a1 = $('#ap1', m); if (a1) a1.onclick = async () => { if (info(sel).w.length && !(await confirmBox(t('على التعليق تنبيه. اعتماد على أي حال؟', 'The comment has a warning. Approve anyway?')))) return; await run(() => api('approve', { termId: d.term.id, studentIds: [sel.id] }), t('تم الاعتماد', 'Approved')); const nx = studs.find(s => !d.ap.has(s.id) && s.id !== sel.id); D.view.params = { classId: c.id, studentId: nx ? nx.id : sel.id }; re(); };
+    const er = $('#edrm', m); if (er) er.onclick = () => { D.lastRm = c.id; tab('remarks'); };
     const un = $('#unap', m); if (un) un.onclick = async () => { await run(() => api('unapprove', { termId: d.term.id, studentIds: [sel.id] })); re(); };
     const rt = $('#ret', m); if (rt) rt.onclick = async () => { const note = await askText(t('إرجاع لمربي الفصل', 'Return to the class teacher'), t('ملاحظتك للمعلم', 'Your note to the teacher')); if (!note) return; await run(() => api('returnComment', { termId: d.term.id, studentId: sel.id, note }), t('أُرجع للمعلم', 'Returned')); re(); };
     const ec = $('#edcm', m); if (ec) ec.onclick = async () => { const v = await askText(t('تعديل التعليق', 'Edit comment'), sel.name, (d.cm.get(sel.id) || {}).text); if (v == null) return; await run(() => api('saveComment', { termId: d.term.id, studentId: sel.id, text: v })); re(); };
@@ -485,7 +584,8 @@ SCREENS.review = async p => {
 /* ---------- printing ---------- */
 async function makePdf(c, studs) {
   const d = D.data;
-  const pages = studs.map(s => ({ student: s, cls: c, result: result(s), comment: (d.cm.get(s.id) || {}).text || '' }));
+  const pages = studs.map(s => ({ student: s, cls: c, result: result(s), comment: (d.cm.get(s.id) || {}).text || '', remarks: XT().remarksOf(s, 'result').filter(x => x.text) }));
+  V().addRanks(c, pages); await V().addQr(c, pages);   // 2.9
   const bytes = await (isAr(c) ? OozReportAr : OozReport).build(pages, { settings: ST(), logo: D.me.logo, term: d.term });
   let bin = ''; for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
   return btoa(bin);
@@ -501,12 +601,13 @@ async function printClass(c, studs, single) {
 /* ---------- the class spreadsheet (all students × subjects, total, %, rank) ---------- */
 function sheetsOf(classes) {
   const d = D.data;
-  return classes.map(c => ({ cls: c, ar: isAr(c), subjects: d.subsOf(c.id), teacher: nameOf(c.classTeacherId), students: d.studsOf(c.id).map(s => ({ student: s, result: result(s) })) }));
+  const opts = XT().sheetOpts(), rmk = opts.remarks ? XT().items().filter(x => x.sheet) : [];
+  return classes.map(c => ({ cls: c, ar: isAr(c), subjects: d.subsOf(c.id), teacher: nameOf(c.classTeacherId), opts, remarkItems: rmk.map(x => ({ id: x.id, name: XT().rName(x, c) })),
+    students: d.studsOf(c.id).map(s => ({ student: s, result: result(s), remarks: Object.fromEntries(rmk.map(x => [x.id, XT().rText(d.rm.get(s.id + ':' + x.id), c)])) })) }));
 }
-const sheetPaper = () => { try { return localStorage.getItem('ooz-marks-paper') === 'A3' ? 'A3' : 'A4'; } catch (e) { return 'A4'; } };
 async function printSheets(classes) {
   busy(true);
-  try { const paper = sheetPaper(); const bytes = await OozSpread.build(sheetsOf(classes), { settings: ST(), logo: D.me.logo, term: D.data.term, paper }); busy(false);
+  try { const paper = XT().sheetOpts().paper; const bytes = await OozSpread.build(sheetsOf(classes), { settings: ST(), logo: D.me.logo, term: D.data.term, paper }); busy(false);
     let bin = ''; for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
     const name = 'Spreadsheet-' + (classes.length === 1 ? fileSafe(classes[0].name) : 'All-classes') + '-' + fileSafe(D.data.term.name) + '-' + paper + '.pdf';
     const r = await N.saveFile({ name, mime: 'application/pdf', base64: btoa(bin) }); if (r) toast(t('تم حفظ الملف', 'File saved'));
@@ -516,10 +617,10 @@ async function excelSheets(classes) {
   const X = window.XLSX, wb = X.utils.book_new(), used = new Set();
   for (const sh of sheetsOf(classes)) {
     const T = OozSpread.rows(sh), ar = sh.ar;
-    const head = ['#', ar ? 'اسم الطالب' : 'Name of the student'].concat(T.marks.map(s => s.name + ' (' + s.max + ')'), T.words.map(s => s.name + (ar ? ' (تقدير)' : ' (grade)')), [(ar ? 'المجموع (' : 'Total (') + T.full + ')', '%', ar ? 'الترتيب' : 'Rank']);
-    const body = T.list.map((x, i) => [i + 1, x.student.name].concat(T.marks.map(s => { const c = x.cells[s.id]; return !c ? '' : c.exempt ? '—' : c.abs ? (ar ? 'غ' : 'Abs') : c.value == null ? '' : c.value; }),
-      T.words.map(s => { const c = x.cells[s.id]; return !c ? '' : c.exempt ? '—' : c.abs ? (ar ? 'غ' : 'Abs') : (c.word || ''); }), [x.pct == null ? '' : x.got, x.pct == null ? '' : Math.round(x.pct), x.rank || '']));
-    const avg = ['', ar ? 'متوسط الفصل' : 'Class average'].concat(T.marks.map(s => T.avg[s.id] == null ? '' : Math.round(T.avg[s.id] * 10) / 10), T.words.map(() => ''), [T.avgTotal == null ? '' : Math.round(T.avgTotal * 10) / 10, T.avgPct == null ? '' : Math.round(T.avgPct), '']);
+    const head = ['#', ar ? 'اسم الطالب' : 'Name of the student'].concat(T.cols.map(k => OozSpread.label(T, k)), T.words.map(s => s.name + (ar ? ' (تقدير)' : ' (grade)')), [(ar ? 'المجموع (' : 'Total (') + T.full + ')', '%'].concat(V().rankOn() ? [ar ? 'الترتيب' : 'Rank'] : []), T.rmk.map(x => x.name));
+    const body = T.list.map((x, i) => [i + 1, x.student.name].concat(T.cols.map(k => OozSpread.cell(T, x, k)),
+      T.words.map(s => { const c = x.cells[s.id]; return !c ? '' : c.exempt ? '—' : c.abs ? (ar ? 'غ' : 'Abs') : (c.word || ''); }), [x.pct == null ? '' : x.got, x.pct == null ? '' : Math.round(x.pct)].concat(V().rankOn() ? [x.rank || ''] : []), T.rmk.map(r => x.remarks[r.id] || '')));
+    const avg = ['', ar ? 'متوسط الفصل' : 'Class average'].concat(T.cols.map(k => T.avg[k.key] == null ? '' : Math.round(T.avg[k.key] * 10) / 10), T.words.map(() => ''), [T.avgTotal == null ? '' : Math.round(T.avgTotal * 10) / 10, T.avgPct == null ? '' : Math.round(T.avgPct)].concat(V().rankOn() ? [''] : []), T.rmk.map(() => ''));
     const title = [[(ST().schoolName || '')], [(ar ? 'الكشف التجميعي — ' : 'Spreadsheet — ') + termLabel(D.data.term) + ' — ' + sh.cls.name + (sh.teacher ? ' — ' + sh.teacher : '')], []];
     const ws = X.utils.aoa_to_sheet(title.concat([head], body, [avg]));
     ws['!cols'] = [{ wch: 4 }, { wch: 30 }].concat(head.slice(2).map(() => ({ wch: 12 })));
@@ -533,9 +634,7 @@ async function excelSheets(classes) {
 SCREENS.print = async p => {
   const d = D.data, approved = s => d.ap.has(s.id);
   const open = d.classes.find(c => c.id === +p.classId);
-  const body = (d.classes.length ? '<section class="c pad row" id="sheetcard"><div style="width:48px;height:48px;border-radius:14px;background:var(--side);color:#F5C451;display:flex;align-items:center;justify-content:center">' + ic('list') + '</div>' +
-      '<div class="grow" style="min-width:200px"><b style="font-size:17px">' + t('الكشف التجميعي (Spreadsheet)', 'Class spreadsheet') + '</b><br><span class="mu" style="font-size:13px">' + t('كل طلاب الفصل والمواد والمجموع والنسبة والترتيب في ورقة عرضية A4 أو A3 — بلغة كل قسم', 'Every student, subject, total, % and rank on one landscape page (A4 or A3) — in each section\'s language') + '</span></div>' +
-      '<div class="chips" style="margin:0">' + ['A4', 'A3'].map(k => '<button class="chip en' + (sheetPaper() === k ? ' on' : '') + '" data-paper="' + k + '">' + k + '</button>').join('') + '</div><button class="btn g" id="shx">' + ic('down', 's') + 'Excel</button><button class="btn" id="shall">' + ic('pdf', 's') + t('كل الفصول PDF', 'All classes PDF') + '</button></section>' : '') +
+  const body = (d.classes.length ? XT().sheetCard(d.classes) : '') +
     '<p class="mu" style="margin:0">' + t('تظهر هنا الشهادات التي اعتمدها المدير. اطبع على ورق A4، ثم التوقيع والختم باليد.', 'Results approved by the principal appear here. Print on A4, then sign and stamp by hand.') + '</p>' +
     (d.classes.length ? d.classes.map(c => { const studs = d.studsOf(c.id), ok = studs.filter(approved), all = studs.length && ok.length === studs.length;
       return '<div class="c pad row"' + (ok.length ? '' : ' style="opacity:.65"') + '><div style="width:48px;height:48px;border-radius:14px;background:' + (ok.length ? 'var(--side)' : 'var(--soft)') + ';color:' + (ok.length ? '#F5C451' : 'var(--mute)') + ';display:flex;align-items:center;justify-content:center">' + ic(ok.length ? 'rep' : 'lock', 'l') + '</div>' +
@@ -547,7 +646,7 @@ SCREENS.print = async p => {
     $$('[data-pdf]', m).forEach(b => b.onclick = () => { const c = d.cls.get(+b.dataset.pdf); printClass(c, d.studsOf(c.id).filter(approved)); });
     $$('[data-sheet]', m).forEach(b => b.onclick = () => printSheets([d.cls.get(+b.dataset.sheet)]));
     const sa = $('#shall', m); if (sa) sa.onclick = () => printSheets(d.classes.slice());
-    $$('[data-paper]', m).forEach(b => b.onclick = () => { try { localStorage.setItem('ooz-marks-paper', b.dataset.paper); } catch (e) {} $$('[data-paper]', m).forEach(x => x.classList.toggle('on', x === b)); toast(t('مقاس الكشف: ', 'Spreadsheet paper: ') + b.dataset.paper); });
+    XT().sheetBind(m, () => render());
     const sx = $('#shx', m); if (sx) sx.onclick = () => run(() => excelSheets(d.classes.slice()));
     $$('[data-pick]', m).forEach(b => b.onclick = () => { D.view.params = { classId: +b.dataset.pick === +p.classId ? 0 : +b.dataset.pick }; render(); });
     $$('[data-one]', m).forEach(b => b.onclick = () => { const s = d.stu.get(+b.dataset.one); printClass(d.cls.get(s.classId), [s], true); });
@@ -563,16 +662,17 @@ SCREENS.settings = async () => {
     '<section class="c pad col"><h2>' + t('هوية الشهادة', 'Report identity') + '</h2><div class="row"><button class="pick" id="logo" aria-label="' + t('الشعار', 'Logo') + '">' + (me.logo ? '<img src="' + me.logo + '" alt="">' : ic('up', 'l') + '<span>' + t('الشعار', 'Logo') + '</span>') + '</button><span class="mu grow" style="font-size:13px;line-height:1.7">' + t('يظهر أعلى الشهادة وكعلامة مائية باهتة في الخلفية', 'Shown at the top and as a faint watermark') + (me.logo ? '<br><button class="btn g sm" id="nologo" style="margin-top:6px">' + t('إزالة', 'Remove') + '</button>' : '') + '</span></div>' +
     '<div class="f"><label for="sn">' + t('اسم المدرسة', 'School name') + '</label><input id="sn" dir="ltr" value="' + E(st.schoolName) + '"></div><div class="f"><label for="cu">' + t('المنهج', 'Curriculum') + '</label><input id="cu" dir="ltr" value="' + E(st.curriculum) + '"></div>' +
     '<div class="f"><label for="ft">' + t('العنوان والإيميل (أسفل الشهادة)', 'Address and email (page footer)') + '</label><input id="ft" dir="ltr" value="' + E(st.footer) + '"></div><label class="check"><input type="checkbox" id="wm"' + (st.watermark ? ' checked' : '') + '><span>' + t('علامة مائية بالشعار', 'Logo watermark') + '</span></label></section>' +
-    '<section class="c pad col"><h2>' + t('عنوان القسم حسب المرحلة', 'Department line by stage') + '</h2>' + ['primary', 'lower', 'secondary'].map(k => '<div class="f"><label for="dp-' + k + '">' + stageName(k) + '</label><input id="dp-' + k + '" dir="ltr" value="' + E(st.departments[k]) + '"></div>').join('') +
+    '<section class="c pad col"><h2>' + t('عنوان القسم حسب المرحلة', 'Department line by stage') + '</h2>' + ['kg', 'primary', 'lower', 'secondary'].map(k => '<div class="f"><label for="dp-' + k + '">' + stageName(k) + '</label><input id="dp-' + k + '" dir="ltr" value="' + E(st.departments[k]) + '"></div>').join('') +
     '<h2 style="margin-top:6px">' + t('الفصول الدراسية', 'Terms') + '</h2><div class="list">' + terms.map(x => '<div class="li" style="cursor:default"><span class="mid"><b class="en">' + E(termLabel(x)) + '</b><small>' + (x.current ? t('الحالي', 'Current') : '') + (x.locked ? ' · ' + t('مقفل', 'Locked') : '') + '</small></span>' + (x.current ? '' : '<button class="btn g sm" data-cur="' + x.id + '">' + t('اجعله الحالي', 'Make current') + '</button>') + '<button class="ib sm" data-term="' + x.id + '" aria-label="' + t('تعديل', 'Edit') + '">' + ic('edit', 's') + '</button></div>').join('') + '</div><button class="btn g sm" id="addterm" style="align-self:flex-start">' + ic('plus', 's') + t('فصل دراسي جديد', 'New term') + '</button></section>' +
     '<section class="c pad col"><h2>' + t('سلم التقديرات', 'Grading scale') + '</h2><div class="tw"><table><thead><tr><th>' + t('التقدير', 'Grade') + '</th><th>' + t('من %', 'From %') + '</th><th>' + t('الوصف', 'Description') + '</th></tr></thead><tbody>' + bands.map((b, i) => '<tr><td><input class="inp en" data-bg="' + i + '" value="' + E(b.g) + '" style="width:64px;min-height:36px"></td><td><input class="inp en" data-bf="' + i + '" type="number" value="' + b.from + '" style="width:80px;min-height:36px"' + (b.from === 0 ? ' disabled' : '') + '></td><td><input class="inp en" data-bl="' + i + '" value="' + E(b.label) + '" style="min-height:36px;width:150px"></td></tr>').join('') + '</tbody></table></div></section>' +
     arSettings(st) +
     '<section class="c pad col"><h2>' + t('قواعد الحساب', 'Calculation rules') + '</h2><b style="font-size:14px">' + t('متى تُعتبر المادة راسبة (باللون الأحمر)؟', 'When is a subject failed (shown red)?') + '</b>' + radio('fail', [['band', 'تحت ' + (bands[bands.length - 2] || { from: 40 }).from + '% (أقل تقدير في السلم)', 'Below ' + (bands[bands.length - 2] || { from: 40 }).from + '% (lowest grade)'], ['min', 'تحت الحد الأدنى للمادة (Min. Marks)', 'Below the subject’s Min. Marks']], st.failRule) +
     '<b style="font-size:14px">' + t('الكسور قبل تحديد التقدير', 'Rounding before grading') + '</b>' + radio('round', [['none', 'بدون تقريب (89.6% = A)', 'No rounding (89.6% = A)'], ['one', 'تقريب لرقم عشري واحد', 'One decimal'], ['whole', 'لأقرب رقم صحيح (89.6% = 90% = A*)', 'Whole number (89.6% = 90% = A*)']], st.rounding) +
     '<b style="font-size:14px">' + t('الغائب (Abs) — تظهر Abs مكان الدرجة في الشهادة', 'Absent (Abs) — the report shows Abs in place of the mark') + '</b>' + radio('abs', [['zero', 'تُحسب درجته صفراً في المجموع', 'Counts as zero in the total'], ['exclude', 'لا تُحسب المادة في مجموعه', 'Subject left out of the total']], st.absRule) + '</section>' +
+    XT().settingsHtml(st) + V().settingsHtml(st) +
     '<section class="c pad col"><h2>' + t('التعليقات', 'Comments') + '</h2><label class="check"><input type="checkbox" id="chk"' + (st.checkComments ? ' checked' : '') + '><span>' + t('تنبيه إذا تعارض التعليق مع الدرجات أو ذكر اسم طالب آخر', 'Warn when a comment contradicts the marks or names another student') + '</span></label><label class="check"><input type="checkbox" id="dup"' + (st.checkDuplicates ? ' checked' : '') + '><span>' + t('تنبيه إذا تكرر نفس التعليق لأكثر من طالب', 'Warn when the same comment is used twice') + '</span></label>' +
     '<div class="f"><label for="bank">' + t('بنك التعليقات (جملة في كل سطر)', 'Comment bank (one sentence per line)') + '</label><textarea id="bank" dir="ltr" rows="7">' + E(st.commentBank.join('\n')) + '</textarea></div></section>' +
-    '<section class="c pad col"><h2>' + t('بيانات المدرسة لبرامج Ooz', 'School data for the Ooz programs') + '</h2><span class="mu" style="font-size:13px;line-height:1.7">' + t('ملف واحد ينقل الفصول والمواد والمعلمين والطلاب (والنتائج) بين Ooz Marks و Timetable Studio و School Manager. الاستيراد يضيف ويحدّث فقط.', 'One file moves classes, subjects, teachers and students (and results) between Ooz Marks, Timetable Studio and School Manager. Importing only adds and updates.') + '</span><div class="row"><button class="btn" id="suiteOut">' + ic('down', 's') + t('تصدير بيانات المدرسة', 'Export school data') + '</button><button class="btn g" id="suiteIn">' + ic('up', 's') + t('استيراد بيانات المدرسة', 'Import school data') + '</button></div></section>' +
+    V().backupHtml() + '<section class="c pad col"><h2>' + t('بيانات المدرسة لبرامج Ooz', 'School data for the Ooz programs') + '</h2><span class="mu" style="font-size:13px;line-height:1.7">' + t('ملف واحد ينقل الفصول والمواد والمعلمين والطلاب (والنتائج) بين Ooz Marks و Timetable Studio و School Manager. الاستيراد يضيف ويحدّث فقط.', 'One file moves classes, subjects, teachers and students (and results) between Ooz Marks, Timetable Studio and School Manager. Importing only adds and updates.') + '</span><div class="row"><button class="btn" id="suiteOut">' + ic('down', 's') + t('تصدير بيانات المدرسة', 'Export school data') + '</button><button class="btn g" id="suiteIn">' + ic('up', 's') + t('استيراد بيانات المدرسة', 'Import school data') + '</button></div></section>' +
     '<section class="c pad col" style="background:var(--side);border-color:var(--side);color:#FBEEE2"><h2 style="color:#F5C451">' + t('الترخيص', 'Licence') + '</h2><span>' + (stt.state === 'licensed' ? t('مفعّل حتى ', 'Active until ') + new Date(stt.until).toLocaleDateString(ar() ? 'ar-EG-u-nu-latn' : 'en-GB') : stt.state === 'trial' ? t('نسخة تجريبية كاملة: باقٍ ' + stt.daysLeft + ' يوماً من 30', 'Full trial: ' + stt.daysLeft + ' of 30 days left') : t('انتهت التجربة: النظام للعرض فقط', 'Trial ended: view only')) + '</span>' +
     '<span style="color:#D9CFC2;font-size:13px;line-height:1.7">' + t('رمز مدرستك: ', 'Your school code: ') + '<b class="en" style="color:#F5C451">' + E(me.school.code) + '</b>. ' + t('للتفعيل تواصل مع Ooz apps على واتساب ‎+249 91 260 6138‎ وأرسل هذا الرمز.', 'To activate, contact Ooz apps on WhatsApp +249 91 260 6138 with this code.') + '</span>' +
     '<div class="col" style="gap:6px;padding:10px 12px;border-radius:12px;background:#211F1C"><span style="color:#D9CFC2;font-size:13px">' + t('رابط الدخول من المتصفح (آيفون، ماك، أي جهاز بلا تطبيق):', 'Sign-in link for a browser (iPhone, Mac, any device without the app):') + '</span>' +
@@ -587,10 +687,10 @@ SCREENS.settings = async () => {
     const nl = $('#nologo', m); if (nl) nl.onclick = () => { logo = ''; $('#logo', m).innerHTML = ic('up', 'l'); };
     $('#saveall', m).onclick = async () => {
       const bands = $$('[data-bg]', m).map((x, i) => ({ g: x.value.trim(), from: +($('[data-bf="' + i + '"]', m).value || 0), label: $('[data-bl="' + i + '"]', m).value.trim() }));
-      const s = { schoolName: $('#sn', m).value, curriculum: $('#cu', m).value, footer: $('#ft', m).value, watermark: $('#wm', m).checked, departments: { primary: $('#dp-primary', m).value, lower: $('#dp-lower', m).value, secondary: $('#dp-secondary', m).value },
+      const s = { schoolName: $('#sn', m).value, curriculum: $('#cu', m).value, footer: $('#ft', m).value, watermark: $('#wm', m).checked, departments: { kg: $('#dp-kg', m).value, primary: $('#dp-primary', m).value, lower: $('#dp-lower', m).value, secondary: $('#dp-secondary', m).value },
         bands, failRule: ($('input[name=fail]:checked', m) || {}).value, rounding: ($('input[name=round]:checked', m) || {}).value, absRule: ($('input[name=abs]:checked', m) || {}).value,
-        checkComments: $('#chk', m).checked, checkDuplicates: $('#dup', m).checked, commentBank: $('#bank', m).value.split('\n').map(x => x.trim()).filter(Boolean),
-        ar: { lines: [$('#al1', m).value, $('#al2', m).value], basmala: $('#abs', m).checked, color: $('#acol', m).value, stages: { primary: $('#ast-primary', m).value, lower: $('#ast-lower', m).value, secondary: $('#ast-secondary', m).value },
+        ...XT().settingsRead(m), ...V().settingsRead(m), checkComments: $('#chk', m).checked, checkDuplicates: $('#dup', m).checked, commentBank: $('#bank', m).value.split('\n').map(x => x.trim()).filter(Boolean),
+        ar: { lines: [$('#al1', m).value, $('#al2', m).value], basmala: $('#abs', m).checked, color: $('#acol', m).value, stages: { kg: $('#ast-kg', m).value, primary: $('#ast-primary', m).value, lower: $('#ast-lower', m).value, secondary: $('#ast-secondary', m).value },
           bands: $$('[data-abl]', m).map((x, i) => ({ label: x.value.trim(), from: +($('[data-abf="' + i + '"]', m).value || 0) })).filter(x => x.label), signs: $('#asg', m).value.split('،').concat([]).join(',').split(',').map(x => x.trim()).filter(Boolean) } };
       await run(() => api('saveSettings', logo == null ? { settings: s } : { settings: s, logo }), t('تم الحفظ', 'Saved')); await reloadMe(); render();
     };
@@ -600,7 +700,8 @@ SCREENS.settings = async () => {
     $('#suiteOut', m).onclick = () => go('suite', { view: 'export' }); $('#suiteIn', m).onclick = () => go('suite', { view: 'import', fresh: true });
     const wl = $('#wlink', m); if (wl) wl.onclick = async () => { const ok = await N.copy(webLink(D.me.school.code)); toast(ok === false ? webLink(D.me.school.code) : t('تم نسخ الرابط', 'Link copied')); };
     $('#act', m).onclick = async () => { const k = $('#lk', m).value.trim(); if (!k) return; await run(() => api('activate', { key: k }), t('تم التفعيل. شكراً لك', 'Activated. Thank you')); await reloadMe(); render(); };
-    $('#pw', m).onclick = () => showPassword(false); $('#out', m).onclick = logout; $('#log', m).onclick = auditDialog;
+    $('#pw', m).onclick = () => showPassword(false); $('#out', m).onclick = logout; $('#log', m).onclick = () => tab('log');
+    V().settingsBind(m); V().bindBackup(m, () => excelSheets(D.data.classes.slice()));
   } };
 };
 /* The Arabic section's report: header lines, stage names, grade words, signatures. */
@@ -610,7 +711,7 @@ function arSettings(st) {
     '<label class="check"><input type="checkbox" id="abs"' + (a.basmala ? ' checked' : '') + '><span>بسم الله الرحمن الرحيم</span></label>' +
     '<div class="f"><label for="al1">' + t('السطر الأول', 'First line') + '</label><input id="al1" dir="rtl" value="' + E(a.lines[0] || '') + '"></div>' +
     '<div class="f"><label for="al2">' + t('اسم المدرسة والقسم', 'School and section') + '</label><input id="al2" dir="rtl" value="' + E(a.lines[1] || '') + '"></div>' +
-    '<div class="grid2">' + ['primary', 'lower', 'secondary'].map(k => '<div class="f"><label for="ast-' + k + '">' + t('اسم المرحلة: ', 'Stage: ') + stageName(k) + '</label><input id="ast-' + k + '" dir="rtl" value="' + E(a.stages[k]) + '"></div>').join('') +
+    '<div class="grid2">' + ['kg', 'primary', 'lower', 'secondary'].map(k => '<div class="f"><label for="ast-' + k + '">' + t('اسم المرحلة: ', 'Stage: ') + stageName(k) + '</label><input id="ast-' + k + '" dir="rtl" value="' + E(a.stages[k]) + '"></div>').join('') +
     '<div class="f"><label for="acol">' + t('لون الشهادة', 'Report colour') + '</label><input id="acol" type="color" value="' + E(a.color) + '" style="min-height:44px;padding:4px"></div></div>' +
     '<b style="font-size:14px">' + t('التقديرات (تُستعمل أيضاً للمواد التي تُقيَّم بتقدير)', 'Grade words (also used for subjects graded by a word)') + '</b>' +
     '<div class="tw"><table><thead><tr><th>' + t('التقدير', 'Grade') + '</th><th>' + t('من %', 'From %') + '</th></tr></thead><tbody>' + bands.map((b, i) => '<tr><td><input class="inp" dir="rtl" data-abl="' + i + '" value="' + E(b.label) + '" style="min-height:36px"></td><td><input class="inp en" data-abf="' + i + '" type="number" value="' + b.from + '" style="width:90px;min-height:36px"></td></tr>').join('') +
@@ -627,47 +728,47 @@ function termDialog(x) {
       if (!x && await confirmBox(t('اجعله الفصل الحالي؟', 'Make it the current term?'))) await run(() => api('setCurrentTerm', { id: r.id })); await reloadMe(); await load(); render(); };
   });
 }
-async function auditDialog() {
-  const r = await run(() => api('auditLog'));
-  const name = { mark: t('تعديل درجة', 'Mark changed'), approve: t('اعتماد', 'Approved'), reopen: t('إعادة فتح مادة', 'Subject reopened'), importStudents: t('استيراد طلاب', 'Students imported'), deleteClass: t('حذف فصل', 'Class deleted'), deleteSubject: t('حذف مادة', 'Subject deleted'), deleteStudent: t('حذف طالب', 'Student deleted') };
-  const d = D.data;
-  dialog('<h2>' + t('سجل التعديلات', 'Change log') + '</h2>' + (r.items.length ? '<div class="list">' + r.items.map(x => '<div class="li" style="cursor:default;align-items:flex-start"><span class="mid"><b>' + E(name[x.action] || x.action) + (x.action === 'mark' ? ' · <span class="en">' + E((d.stu.get(x.detail.student) || {}).name || '') + ' · ' + E((d.subjects.find(s => s.id === x.detail.subject) || {}).name || '') + ': ' + E(x.detail.from == null ? '—' : x.detail.from) + ' → ' + E(x.detail.to == null ? '—' : x.detail.to) + '</span>' : '') + '</b><small>' + E(x.by || '') + ' · ' + new Date(x.at).toLocaleString(ar() ? 'ar-EG-u-nu-latn' : 'en-GB') + '</small></span></div>').join('') + '</div>' : '<p class="mu">' + t('لا شيء بعد', 'Nothing yet') + '</p>') + '<div class="acts"><button class="btn" data-x>' + t('إغلاق', 'Close') + '</button></div>', (o, close) => { $('[data-x]', o).onclick = close; });
-}
 function toPng(dataURL, max) {
   return new Promise((res, rej) => { const im = new Image(); im.onload = () => { const k = Math.min(1, max / Math.max(im.width, im.height)); const cv = document.createElement('canvas'); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); res(cv.toDataURL('image/png')); }; im.onerror = rej; im.src = dataURL; });
 }
 
 /* ---------- teachers ---------- */
 SCREENS.suite = async p => (SCREENS._su = SCREENS._su || OozSuiteInit({ D, t, E, ic, api, render, $, $$, run, toast, N: window.N, go, dialog, confirmBox, load, tab, VERSION, schoolName: () => ST().schoolName || D.me.school.name }))(p);
+SCREENS.log = async p => V().auditScreen(p);
+SCREENS.top = async () => V().topScreen();
 SCREENS.analysis = async p => (SCREENS._an = SCREENS._an || OozAnalysisInit({ D, t, E, ic, ST, api, render, $, $$, run, toast, N: window.N, stageOf, termLabel, nameOf, fileSafe }))(p);
 SCREENS.mine = async () => {
   const d = D.data, me = D.me.user.id, mine = d.subjects.filter(s => s.teacherId === me), cts = d.classes.filter(c => c.classTeacherId === me && !isAr(c));
   let need = 0, done = 0; mine.forEach(s => { const e = entered(s); need += e.need; done += e.done; });
   const cneed = cts.reduce((a, c) => a + d.studsOf(c.id).length, 0), cdone = cts.reduce((a, c) => a + d.studsOf(c.id).filter(s => (d.cm.get(s.id) || {}).text).length, 0);
   const pct = need + cneed ? Math.round((done + cdone) / (need + cneed) * 100) : 100;
-  const card = s => { const e = entered(s), c = d.cls.get(s.classId), sent = d.sb.has(s.id);
-    const st = sent ? ['ok', 'تم الإرسال', 'Sent'] : e.done === 0 ? ['', 'لم يبدأ', 'Not started'] : e.done === e.need ? ['in', 'جاهز للإرسال', 'Ready to send'] : ['wa', 'جارٍ الإدخال', 'In progress'];
+  const card = s => { const e = entered(s), c = d.cls.get(s.classId), row = d.sbs.get(s.id), sent = d.sb.has(s.id);
+    const st = row && row.state === 'returned' ? UNIT.returned : sent ? UNIT[row.state] : e.done === 0 ? ['', 'لم يبدأ', 'Not started'] : e.done === e.need ? ['in', 'جاهز للإرسال', 'Ready to send'] : ['wa', 'جارٍ الإدخال', 'In progress'];
     return '<button class="c pad col" data-sub="' + s.id + '" style="text-align:start;cursor:pointer;color:var(--ink);gap:10px"><div class="row" style="flex-wrap:nowrap"><div style="width:48px;height:48px;border-radius:14px;background:var(--side);color:#F5C451;display:flex;align-items:center;justify-content:center;flex:none">' + ic('rep', 'l') + '</div><div class="grow"><b class="en" style="font-size:17px">' + E(s.name) + ' · ' + E(c.name) + '</b><br><span class="mu en" style="font-size:12px">' + stageOf(c) + ' · /' + s.max + '</span></div><span class="tag ' + st[0] + '">' + t(st[1], st[2]) + '</span></div>' + bar(e.need ? Math.round(e.done / e.need * 100) : 0) + '</button>'; };
   const body = '<section class="c pad row" style="background:var(--side);border-color:var(--side);color:#FBEEE2;flex-wrap:nowrap"><div class="grow"><span style="font-size:13px;color:#D9CFC2">' + t('مطلوب منك', 'Still to do') + '</span><br><b style="font-size:17px">' + (need - done) + ' ' + t('درجة', 'marks') + (cts.length ? ' · ' + (cneed - cdone) + ' ' + t('تعليقاً', 'comments') : '') + '</b></div><b class="en" style="font-size:30px;color:#F5C451">' + pct + '%</b></section>' +
     (mine.length ? '<h2>' + t('موادي وفصولها', 'My subjects and classes') + '</h2><div class="cards">' + mine.map(card).join('') + '</div>' : '<div class="empty">' + t('لم يُسند لك المدير أي مادة بعد', 'The principal has not assigned you a subject yet') + '</div>') +
-    cts.map(c => '<button class="c pad row" data-ct="' + c.id + '" style="cursor:pointer;color:var(--ink);background:var(--hi);border-color:var(--gold);flex-wrap:nowrap;text-align:start">' + ic('chat', 'l') + '<span class="grow"><b>' + t('أنت مربي فصل ', 'You are class teacher of ') + '<span class="en">' + E(c.name) + '</span></b><br><span class="mu" style="font-size:13px">' + t('اكتب تعليقات الطلاب', 'Write the students’ comments') + ' · ' + d.studsOf(c.id).filter(s => (d.cm.get(s.id) || {}).text).length + '/' + d.studsOf(c.id).length + '</span></span>' + ic('next', 'flip') + '</button>').join('');
+    cts.map(c => '<button class="c pad row" data-ct="' + c.id + '" style="cursor:pointer;color:var(--ink);background:var(--hi);border-color:var(--gold);flex-wrap:nowrap;text-align:start">' + ic('chat', 'l') + '<span class="grow"><b>' + t('أنت مربي فصل ', 'You are class teacher of ') + '<span class="en">' + E(c.name) + '</span></b><br><span class="mu" style="font-size:13px">' + t('اكتب تعليقات الطلاب', 'Write the students’ comments') + ' · ' + d.studsOf(c.id).filter(s => (d.cm.get(s.id) || {}).text).length + '/' + d.studsOf(c.id).length + '</span></span>' + ic('next', 'flip') + '</button>').join('') +
+    (XT().items().length ? d.classes.filter(c => c.classTeacherId === me).map(c => '<button class="c pad row" data-rmc="' + c.id + '" style="cursor:pointer;color:var(--ink);flex-wrap:nowrap;text-align:start">' + ic('star', 'l') + '<span class="grow"><b>' + E(XT().items().map(x => XT().rName(x, c)).join(' · ')) + ' · <span class="en">' + E(c.name) + '</span></b><br><span class="mu" style="font-size:13px">' + d.studsOf(c.id).filter(XT().rmDone).length + '/' + d.studsOf(c.id).length + '</span></span>' + ic('next', 'flip') + '</button>').join('') : '');
   return { title: t('مرحباً، ', 'Hello, ') + E(D.me.user.name), sub: E(termLabel(d.term)), body, bind(m) {
     $$('[data-sub]', m).forEach(b => b.onclick = () => go('entry', { subjectId: +b.dataset.sub }));
     $$('[data-ct]', m).forEach(b => b.onclick = () => { D.lastCt = +b.dataset.ct; tab('comments'); });
+    $$('[data-rmc]', m).forEach(b => b.onclick = () => { D.lastRm = +b.dataset.rmc; tab('remarks'); });
   } };
 };
 SCREENS.entry = async p => {
   const d = D.data, s = d.subjects.find(x => x.id === +p.subjectId); if (!s) { tab('mine'); return { title: '', body: '' }; }
   const word = s.kind === 'grade';
-  const c = d.cls.get(s.classId), studs = d.studsOf(c.id).filter(x => !(x.exempt || []).includes(s.id)), sent = d.sb.has(s.id), lockedTerm = d.term.locked, ro = sent || lockedTerm || D.me.school.status.state === 'expired';
+  const c = d.cls.get(s.classId), studs = d.studsOf(c.id).filter(x => !(x.exempt || []).includes(s.id)), urow = d.sbs.get(s.id), sent = !openRow(urow) && !subWriter(s), lockedTerm = d.term.locked, ro = !subWriter(s) || lockedTerm || D.me.school.status.state === 'expired';
+  const retNote = urow && urow.state === 'returned' && urow.note ? '<div class="note bad">' + ic('chat', 's') + '<span><b>' + t('أُعيدت إليك', 'Returned to you') + (urow.by ? ' (' + E(nameOf(urow.by)) + ')' : '') + ': </b>' + E(urow.note) + '</span></div>' : '';
+  if (s.cw && s.cw.on && !word) { const x = XT().entry(s, c, studs, ro); return { title: E(s.name) + ' · ' + E(c.name), sub: stageOf(c), body: retNote + x.body, bind: x.bind }; }
   const row = (x, i) => { const m = d.mk.get(x.id + ':' + s.id) || {}, ap = d.ap.has(x.id);
     return '<div class="mrow" data-row="' + x.id + '"><span class="mu en" style="width:22px;font-size:12px">' + (i + 1) + '</span><span class="nm">' + E(x.name) + '</span><span class="pc" data-pc="' + x.id + '"></span>' +
       (word ? '<select class="mark gsel" data-mark="' + x.id + '" aria-label="' + E(x.name) + '"' + (ro || ap || m.abs ? ' disabled' : '') + '><option value="">—</option>' + gradeWords().map(g => '<option' + (m.grade === g && !m.abs ? ' selected' : '') + '>' + E(g) + '</option>').join('') + '</select>'
         : '<input class="mark" data-mark="' + x.id + '" inputmode="decimal" aria-label="' + E(x.name) + '" value="' + (m.abs || m.value == null ? '' : m.value) + '"' + (ro || ap || m.abs ? ' disabled' : '') + '>') + '<button class="absb' + (m.abs ? ' on' : '') + '" data-abs="' + x.id + '"' + (ro || ap ? ' disabled' : '') + '>Abs</button></div>'; };
   const body = '<div class="row"><span class="tag dk" style="min-height:32px">' + (word ? t('تقدير لكل طالب', 'A grade word for each student') : '/' + s.max + ' · ' + (isAr(c) ? t('درجة النجاح ', 'pass ') : t('الحد الأدنى ', 'min ')) + s.min) + '</span><span class="mu grow" id="cnt"></span></div>' +
-    (ro ? '<div class="lock">' + ic('lock', 's') + (sent ? t('أرسلت هذه الدرجات. التعديل الآن عند المدير فقط.', 'You sent these marks. Only the principal can change them now.') : lockedTerm ? t('هذا الفصل الدراسي مقفل.', 'This term is locked.') : t('انتهت التجربة: للعرض فقط.', 'Trial ended: view only.')) + '</div>' : '<div class="note">' + ic('check', 's') + t('تُحفظ كل درجة تلقائياً. اكتب الدرجة أو اضغط Abs للغائب.', 'Each mark saves by itself. Type the mark, or press Abs for an absent student.') + '</div>') +
+    retNote + (ro ? '<div class="lock">' + ic('lock', 's') + (sent ? t('أرسلت هذه الدرجات وهي الآن ', 'You sent these marks; they are now ') + t(UNIT[urow.state][1], UNIT[urow.state][2].toLowerCase()) + t('. لا يمكنك التعديل إلا إذا أُعيدت إليك.', '. You can edit again only if they come back to you.') : lockedTerm ? t('هذا الفصل الدراسي مقفل.', 'This term is locked.') : t('انتهت التجربة: للعرض فقط.', 'Trial ended: view only.')) + '</div>' : '<div class="note">' + ic('check', 's') + t('تُحفظ كل درجة تلقائياً. اكتب الدرجة أو اضغط Abs للغائب.', 'Each mark saves by itself. Type the mark, or press Abs for an absent student.') + '</div>') +
     '<section class="c pad" style="padding-top:4px;padding-bottom:4px">' + (studs.map(row).join('') || '<p class="mu">' + t('لا يوجد طلاب', 'No students') + '</p>') + '</section>' +
-    (ro ? '' : '<div class="sticky col" style="gap:6px"><span class="mu" style="font-size:12px;text-align:center">' + t('بعد الإرسال لا يمكن التعديل إلا من المدير', 'After sending, only the principal can change marks') + '</span><button class="btn" id="send" style="width:100%;min-height:52px;font-size:16px">' + ic('check') + '<span id="sendt"></span></button></div>');
+    (ro || subWriter(s) !== 'own' ? '' : '<div class="sticky col" style="gap:6px"><span class="mu" style="font-size:12px;text-align:center">' + t('بعد الإرسال لا يمكنك التعديل إلا إذا أُعيدت إليك', 'After sending, you can edit only if it comes back to you') + '</span><button class="btn" id="send" style="width:100%;min-height:52px;font-size:16px">' + ic('check') + '<span id="sendt"></span></button></div>');
   return { title: E(s.name) + ' · ' + E(c.name), sub: stageOf(c), body, bind(m) {
     const pending = new Map(); let timer = null, saving = Promise.resolve();
     const local = id => { const inp = $('[data-mark="' + id + '"]', m), ab = $('[data-abs="' + id + '"]', m); return { abs: ab.classList.contains('on'), raw: inp.value.trim() }; };
@@ -684,7 +785,7 @@ SCREENS.entry = async p => {
         pc.textContent = OozCalc.show(ST(), r.pct) + '% · ' + r.grade; pc.className = 'pc' + (r.fail ? ' fail' : ''); inp.classList.toggle('fail', r.fail);
       }
       $('#cnt', m).textContent = n + ' / ' + studs.length;
-      const sb = $('#send', m); if (sb) { sb.disabled = n < studs.length; $('#sendt', m).textContent = n < studs.length ? t('إرسال الدرجات (باقٍ ' + (studs.length - n) + ')', 'Send marks (' + (studs.length - n) + ' left)') : t('إرسال الدرجات للمدير', 'Send marks to the principal'); }
+      const sb = $('#send', m); if (sb) { sb.disabled = n < studs.length; $('#sendt', m).textContent = n < studs.length ? t('إرسال الدرجات (باقٍ ' + (studs.length - n) + ')', 'Send marks (' + (studs.length - n) + ' left)') : t('إرسال الدرجات إلى ', 'Send marks to ') + nextUp(c); }
     };
     const flush = () => { if (!pending.size) return saving; const entries = [...pending.values()]; pending.clear();
       saving = saving.then(() => api('saveMarks', { termId: d.term.id, subjectId: s.id, entries }).then(() => { entries.forEach(e => d.mk.set(e.studentId + ':' + s.id, { studentId: e.studentId, subjectId: s.id, value: e.abs || word ? null : (e.value === '' ? null : +e.value), grade: word && !e.abs ? e.grade || null : null, abs: e.abs })); })
@@ -692,31 +793,32 @@ SCREENS.entry = async p => {
     const queue = id => { const v = local(id); if (word) { pending.set(id, { studentId: id, grade: v.raw, abs: v.abs }); clearTimeout(timer); timer = setTimeout(flush, 400); return; } const num = v.raw === '' ? '' : Number(v.raw.replace(',', '.')); if (v.raw !== '' && (!isFinite(num) || num < 0 || num > s.max)) return; pending.set(id, { studentId: id, value: num, abs: v.abs }); clearTimeout(timer); timer = setTimeout(flush, 700); };
     $$('[data-mark]', m).forEach(inp => { inp.oninput = inp.onchange = () => { paint(); queue(+inp.dataset.mark); }; inp.onkeydown = e => { if (e.key === 'Enter') { const all = $$('[data-mark]:not([disabled])', m), i = all.indexOf(inp); if (all[i + 1]) all[i + 1].focus(); else inp.blur(); } }; });
     $$('[data-abs]', m).forEach(b => b.onclick = () => { const id = +b.dataset.abs, on = !b.classList.contains('on'); b.classList.toggle('on', on); const inp = $('[data-mark="' + id + '"]', m); inp.disabled = on; if (on) inp.value = ''; paint(); queue(id); });
-    const sb = $('#send', m); if (sb) sb.onclick = async () => { clearTimeout(timer); await run(() => flush()); if (!(await confirmBox(t('إرسال درجات ' + E(s.name) + ' · ' + E(c.name) + ' للمدير؟ بعدها لا يمكنك التعديل.', 'Send ' + E(s.name) + ' · ' + E(c.name) + ' to the principal? You cannot edit afterwards.'), t('إرسال', 'Send')))) return;
+    const sb = $('#send', m); if (sb) sb.onclick = async () => { clearTimeout(timer); await run(() => flush()); if (!(await confirmBox(t('إرسال درجات ' + E(s.name) + ' · ' + E(c.name) + ' إلى ', 'Send ' + E(s.name) + ' · ' + E(c.name) + ' to ') + nextUp(c) + t('؟ بعدها لا يمكنك التعديل إلا إذا أُعيدت إليك.', '? You cannot edit afterwards unless it comes back to you.'), t('إرسال', 'Send')))) return;
       await run(() => api('submitMarks', { termId: d.term.id, subjectId: s.id }), t('تم الإرسال', 'Sent')); await load(d.term.id); render(); };
     D.leaving = () => { clearTimeout(timer); return flush(); };
     paint();
   } };
 };
 SCREENS.comments = async p => {
-  const d = D.data, me = D.me.user.id, cts = d.classes.filter(c => !isAr(c) && (c.classTeacherId === me || D.me.user.role === 'admin'));
+  const d = D.data, me = D.me.user.id, cts = d.classes.filter(c => !isAr(c) && (c.classTeacherId === me || reviewer()));
   const c = cts.find(x => x.id === +p.classId) || cts.find(x => x.id === D.lastCt) || cts[0];
   if (!c) return { title: t('التعليقات', 'Comments'), body: '<div class="empty">' + t('لست مربي فصل', 'You are not a class teacher') + '</div>' };
   D.lastCt = c.id;
   const studs = d.studsOf(c.id); const idx = Math.max(0, Math.min(studs.length - 1, p.i || 0)); const s = studs[idx];
   if (!s) return { title: t('التعليقات · ', 'Comments · ') + E(c.name), body: '<div class="empty">' + t('لا يوجد طلاب', 'No students') + '</div>' };
-  const r = result(s), cm = d.cm.get(s.id) || {}, ap = d.ap.has(s.id), ro = ap || d.term.locked || D.me.school.status.state === 'expired';
+  const w = classWriter(c), r = result(s), cm = d.cm.get(s.id) || {}, ap = d.ap.has(s.id), ro = !w || (w === 'own' && d.term.locked) || D.me.school.status.state === 'expired' || (ap && !(w === 'review' && isPrincipal()));
   const done = studs.filter(x => (d.cm.get(x.id) || {}).text).length;
   const body = (cts.length > 1 ? '<div class="row">' + classSelect('cls', c.id, x => cts.includes(x)) + '</div>' : '') +
-    '<div class="row"><span class="tag" style="min-height:32px">' + done + ' / ' + studs.length + ' ' + t('تعليقاً', 'comments') + '</span><span class="grow"></span><button class="ib" id="pv" aria-label="' + t('السابق', 'Previous') + '"' + (idx ? '' : ' disabled') + '>' + ic('prev', 'flip') + '</button><select class="inp" id="who" aria-label="' + t('الطالب', 'Student') + '">' + studs.map((x, i) => '<option value="' + i + '"' + (i === idx ? ' selected' : '') + '>' + (i + 1) + '. ' + E(x.name) + ((d.cm.get(x.id) || {}).text ? ' ✓' : '') + '</option>').join('') + '</select><button class="ib" id="nx" aria-label="' + t('التالي', 'Next') + '"' + (idx < studs.length - 1 ? '' : ' disabled') + '>' + ic('next', 'flip') + '</button></div>' +
+    classBar(c, w) + '<div class="row"><span class="tag" style="min-height:32px">' + done + ' / ' + studs.length + ' ' + t('تعليقاً', 'comments') + '</span><span class="grow"></span><button class="ib" id="pv" aria-label="' + t('السابق', 'Previous') + '"' + (idx ? '' : ' disabled') + '>' + ic('prev', 'flip') + '</button><select class="inp" id="who" aria-label="' + t('الطالب', 'Student') + '">' + studs.map((x, i) => '<option value="' + i + '"' + (i === idx ? ' selected' : '') + '>' + (i + 1) + '. ' + E(x.name) + ((d.cm.get(x.id) || {}).text ? ' ✓' : '') + '</option>').join('') + '</select><button class="ib" id="nx" aria-label="' + t('التالي', 'Next') + '"' + (idx < studs.length - 1 ? '' : ' disabled') + '>' + ic('next', 'flip') + '</button></div>' +
     '<section class="c pad col"><div class="row"><b class="en grow" style="font-size:17px">' + E(s.name) + '</b><span class="en" style="font-weight:700;color:var(--goldd)">' + (r.total.pct == null ? '' : OozCalc.show(ST(), r.total.pct) + '% · ' + r.total.grade) + (r.complete ? '' : ' <span class="tag wa">' + t('درجات ناقصة', 'marks missing') + '</span>') + '</span></div>' +
     '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:6px">' + r.rows.map(x => '<div class="gchip' + (x.fail ? ' fail' : '') + '"><small>' + E(x.subject.name) + '</small><b>' + (x.abs ? 'Abs' : x.grade || '—') + '</b></div>').join('') + '</div></section>' +
-    (cm.returned ? '<div class="note">' + ic('chat', 's') + '<span><b>' + t('ملاحظة المدير: ', 'Principal’s note: ') + '</b>' + E(cm.returned) + '</span></div>' : '') +
+    (cm.returned ? '<div class="note">' + ic('chat', 's') + '<span><b>' + t('ملاحظة على هذا الطالب: ', 'Note on this student: ') + '</b>' + E(cm.returned) + '</span></div>' : '') +
     (ap ? '<div class="lock">' + ic('lock', 's') + t('اعتمد المدير هذه النتيجة', 'The principal approved this result') + '</div>' : '') +
     '<div class="f"><label for="cm">Comment</label><textarea id="cm" dir="ltr" rows="6" class="en"' + (ro ? ' disabled' : '') + ' placeholder="' + E(s.name.split(' ')[0]) + ' …">' + E(cm.text || '') + '</textarea></div><div id="warns" class="col" style="gap:8px"></div>' +
     (ro ? '' : '<div class="f"><span class="lb">' + t('جمل جاهزة (اضغط لإضافتها)', 'Ready sentences (tap to add)') + '</span><div class="list">' + ST().commentBank.map((b, i) => '<button class="li en" data-bank="' + i + '" style="min-height:44px;direction:ltr;text-align:left;font-size:13px">+ ' + E(b) + '</button>').join('') + '</div></div>' +
       '<div class="sticky"><button class="btn" id="sv" style="width:100%;min-height:50px">' + ic('check') + (idx < studs.length - 1 ? t('حفظ والانتقال للتالي', 'Save and next') : t('حفظ', 'Save')) + '</button></div>');
-  return { title: t('التعليقات · ', 'Comments · ') + '<span class="en">' + E(c.name) + '</span>', sub: t('تكتب هنا ويراجعها المدير قبل الاعتماد', 'Written here, reviewed by the principal before approval'), body, bind(m) {
+  return { title: t('التعليقات · ', 'Comments · ') + '<span class="en">' + E(c.name) + '</span>', sub: t('تكتبها هنا وترسلها للمراجعة', 'Written here, then sent for review'), body, bind(m) {
+    bindClassBar(m, c);
     const ta = $('#cm', m), wv = $('#warns', m);
     const paint = () => { const ws = OozCheck.check(ta.value, { rows: r.rows, name: s.name, classNames: studs.filter(x => x.id !== s.id).map(x => x.name), top: topGrades(), others: ST().checkDuplicates ? studs.filter(x => x.id !== s.id).map(x => ({ name: x.name, text: (d.cm.get(x.id) || {}).text })) : null }).filter(w => w.type !== 'empty' && (ST().checkComments || w.type === 'duplicate'));
       wv.innerHTML = ws.map(w => '<div class="note bad">' + ic('warn', 's') + '<span>' + E(warnText(w)) + '</span></div>').join(''); ta.style.borderColor = ws.length ? 'var(--red)' : ''; };
@@ -778,6 +880,7 @@ function showAuth(which) {
     dialog('<h2>' + t('أهلاً بك في Ooz Marks', 'Welcome to Ooz Marks') + '</h2><p style="margin:0;line-height:1.8">' + t('رمز مدرستك:', 'Your school code:') + ' <b class="en" style="font-size:22px;color:var(--goldd);letter-spacing:2px">' + E(r.schoolCode) + '</b><br>' + t('يكتبه المعلمون عند الدخول. ابدأ بالإعدادات ثم الفصول والمواد ثم المعلمين ثم الطلاب.', 'Teachers type it to sign in. Start with Settings, then Classes, Teachers and Students.') + '</p><div class="acts"><button class="btn" data-x>' + t('ابدأ', 'Start') + '</button></div>', (o, close) => { $('[data-x]', o).onclick = () => { close(); tab('settings'); }; }); };
 }
 function showPassword(forced) {
+  if (forced && $('.ov #pn')) return;   // already asking (two calls answered must_change)
   const html = '<h2>' + (forced ? t('اختر كلمة مرور جديدة', 'Choose a new password') : t('تغيير كلمة المرور', 'Change password')) + '</h2>' + (forced ? '<p class="mu" style="margin:0">' + t('هذا أول دخول لك بكلمة مؤقتة.', 'This is your first sign-in with a temporary password.') + '</p>' : '') +
     '<div class="f"><label for="po">' + t('كلمة المرور الحالية', 'Current password') + '</label><input id="po" type="password" autocomplete="current-password"></div><div class="f"><label for="pn">' + t('الجديدة (8 أحرف على الأقل)', 'New (8+ characters)') + '</label><input id="pn" type="password" autocomplete="new-password"></div><div class="f"><label for="pc">' + t('أعد كتابتها', 'Repeat it') + '</label><input id="pc" type="password" autocomplete="new-password"></div>' +
     '<div class="acts">' + (forced ? '<button class="btn g" data-out>' + t('خروج', 'Sign out') + '</button>' : '<button class="btn g" data-x>' + t('إلغاء', 'Cancel') + '</button>') + '<button class="btn" data-ok>' + t('حفظ', 'Save') + '</button></div>';
@@ -815,7 +918,7 @@ window.addEventListener('beforeunload', () => { if (D.leaving) D.leaving(); });
 const _go = go, _tab = tab;
 go = function (n, p, push) { if (D.leaving) { const l = D.leaving; D.leaving = null; quiet(Promise.resolve(l())); } _go(n, p, push); };
 tab = function (n) { if (D.leaving) { const l = D.leaving; D.leaving = null; quiet(Promise.resolve(l())); } _tab(n); };
-D.start = start;
+D.start = start; D.go = n => tab(n);
 let started = false; const boot = () => { if (started) return; started = true; start(); };
 try { Promise.all([document.fonts.load('400 16px A', 'عربي'), document.fonts.load('600 16px S', 'Aa1')]).then(boot, boot); } catch (e) { boot(); } setTimeout(boot, 1500);
 })();
