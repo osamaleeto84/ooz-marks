@@ -48,6 +48,24 @@ const SCHEMA = [
   `ALTER TABLE students ADD COLUMN IF NOT EXISTS uid TEXT NOT NULL DEFAULT ''`,
   `CREATE TABLE IF NOT EXISTS suite_imports (id SERIAL PRIMARY KEY, school_id INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE, user_id INT, at TIMESTAMPTZ NOT NULL DEFAULT now(),
      undo JSONB NOT NULL DEFAULT '{}', undone BOOLEAN NOT NULL DEFAULT false)`,
+  // version 2.7: coursework (unit tests… turned into part of the subject's mark) and remarks per student (behaviour…)
+  `ALTER TABLE subjects ADD COLUMN IF NOT EXISTS cw JSONB NOT NULL DEFAULT '{}'::jsonb`,
+  `CREATE TABLE IF NOT EXISTS cw_marks (term_id INT NOT NULL REFERENCES terms(id) ON DELETE CASCADE, student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+     subject_id INT NOT NULL REFERENCES subjects(id) ON DELETE CASCADE, item TEXT NOT NULL, value NUMERIC, abs BOOLEAN NOT NULL DEFAULT false, updated_by INT,
+     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (term_id, student_id, subject_id, item))`,
+  `CREATE TABLE IF NOT EXISTS remarks (term_id INT NOT NULL REFERENCES terms(id) ON DELETE CASCADE, student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+     item TEXT NOT NULL, choice TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', updated_by INT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (term_id, student_id, item))`,
+  // version 2.8: the approval path — teacher → academic director (stage director) → principal; the system administrator
+  // apart from the principal; kindergarten
+  `ALTER TABLE submissions ADD COLUMN IF NOT EXISTS state TEXT NOT NULL DEFAULT 'principal'`,
+  `ALTER TABLE submissions ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT ''`,
+  `CREATE TABLE IF NOT EXISTS class_reviews (term_id INT NOT NULL REFERENCES terms(id) ON DELETE CASCADE, class_id INT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+     state TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', by_user INT, at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (term_id, class_id))`,
+  // a section or stage principal (before 2.8: role admin with a section) is now an academic director
+  `UPDATE users SET role='teacher', scope=jsonb_build_object('principal', false, 'director', scope) WHERE role='admin' AND scope ? 'section'`,
+  // version 2.9: a QR code on each approved report card, checked on a public page; the change log keeps every mark's change
+  `CREATE TABLE IF NOT EXISTS verify_codes (code TEXT PRIMARY KEY, school_id INT NOT NULL REFERENCES schools(id) ON DELETE CASCADE, term_id INT NOT NULL REFERENCES terms(id) ON DELETE CASCADE,
+     student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE, hash TEXT NOT NULL, summary JSONB NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE (term_id, student_id, hash))`,
   `CREATE INDEX IF NOT EXISTS students_class ON students (class_id)`,
   `CREATE INDEX IF NOT EXISTS subjects_class ON subjects (class_id)`,
   `CREATE INDEX IF NOT EXISTS audit_school ON audit (school_id, at)`,
