@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#2F2D2A">
+<meta name="robots" content="noindex">
+<title>Ooz Marks — التحقق من الشهادة</title>
+<link rel="icon" type="image/png" href="img/icon-192.png">
+<style>
+@font-face{font-family:A;src:url(fonts/Almarai-ar.woff2) format('woff2');font-weight:400;unicode-range:U+0600-06FF,U+FB50-FDFF,U+FE70-FEFF,U+200C-200F}
+@font-face{font-family:A;src:url(fonts/Almarai-ar-700.woff2) format('woff2');font-weight:700;unicode-range:U+0600-06FF,U+FB50-FDFF,U+FE70-FEFF,U+200C-200F}
+@font-face{font-family:S;src:url(fonts/sora-latin-400-normal.woff2) format('woff2');font-weight:400}
+@font-face{font-family:S;src:url(fonts/sora-latin-700-normal.woff2) format('woff2');font-weight:700}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:A,S,system-ui,sans-serif;background:#F4EFE7;color:#2F2D2A;display:flex;flex-direction:column;align-items:center;padding:24px 14px}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:18px;direction:ltr}.brand img{width:40px;height:40px}.brand b{font-family:S;font-size:20px}.brand span{color:#C9A227}
+.card{width:100%;max-width:520px;background:#fff;border:1px solid #E6DED2;border-radius:22px;padding:22px;box-shadow:0 10px 30px rgba(47,45,42,.08)}
+.state{display:flex;gap:14px;align-items:center;padding:16px;border-radius:16px;margin-bottom:16px}
+.state i{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;color:#fff;font-style:normal;font-size:28px;font-weight:700}
+.state b{font-size:18px}.state p{margin:4px 0 0;font-size:13px;line-height:1.7}
+.ok{background:#E9F5EC}.ok i{background:#2F7A47}.wa{background:#FFF4DD}.wa i{background:#C98A12}.bad{background:#FBE9E7}.bad i{background:#B83A26}
+h1{font-size:20px;margin:0 0 4px}.mu{color:#7A746B;font-size:13px}
+table{width:100%;border-collapse:collapse;margin-top:14px;font-size:14px}th,td{padding:9px 8px;border-bottom:1px solid #EFE8DC;text-align:start}th{font-size:12px;color:#7A746B}
+.tot{display:flex;gap:10px;margin-top:14px}.tot div{flex:1;background:#2F2D2A;color:#F5C451;border-radius:14px;padding:12px;text-align:center}.tot b{display:block;font-size:22px;font-family:S}.tot span{font-size:12px;color:#D9CFC2}
+.en{font-family:S;direction:ltr;unicode-bidi:isolate}
+footer{margin-top:18px;font-size:12px;color:#7A746B;text-align:center;line-height:1.8}
+</style>
+</head>
+<body>
+<div class="brand"><img src="img/mark.png" alt=""><b>Ooz <span>Marks</span></b></div>
+<main class="card" id="out"><p class="mu">جارٍ التحقق… · Checking…</p></main>
+<footer>التحقق من شهادات Ooz Marks · Ooz Marks report card check</footer>
+<script>
+(function () {
+  const out = document.getElementById('out');
+  const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const code = (new URLSearchParams(location.search).get('c') || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 16);
+  const S = {
+    valid: ['ok', '✓', 'شهادة أصلية · Genuine', 'الدرجات كما طُبعت ومعتمدة من المدرسة. The marks are as printed and approved by the school.'],
+    changed: ['wa', '!', 'تغيّرت الدرجات بعد الطباعة · Changed', 'عُدّلت درجة أو أكثر بعد طباعة هذه الشهادة. اطلب نسخة جديدة من المدرسة. A mark changed after this card was printed; ask the school for a new copy.'],
+    withdrawn: ['bad', '✕', 'الاعتماد مسحوب · Withdrawn', 'ألغت المدرسة اعتماد هذه النتيجة. The school has withdrawn the approval of this result.'],
+    none: ['bad', '✕', 'رمز غير صحيح · Not found', 'لا توجد شهادة بهذا الرمز. No report card has this code.'],
+  };
+  const show = (k, x) => {
+    const s = S[k]; let h = '<div class="state ' + s[0] + '"><i>' + s[1] + '</i><div><b>' + s[2] + '</b><p>' + s[3] + '</p></div></div>';
+    if (x && x.summary) {
+      const m = x.summary;
+      h += '<h1 dir="auto">' + E(m.name) + '</h1><div class="mu" dir="auto">' + E(x.school) + ' · ' + E(m.cls) + ' · ' + E(m.term) + '</div>';
+      if (m.rows && m.rows.length) h += '<table><thead><tr><th>المادة · Subject</th><th>الدرجة · Mark</th><th>التقدير · Grade</th></tr></thead><tbody>' + m.rows.map(r => '<tr><td dir="auto">' + E(r[0]) + '</td><td class="en">' + E(r[1]) + '</td><td dir="auto">' + E(r[2]) + '</td></tr>').join('') + '</tbody></table>';
+      h += '<div class="tot"><div><b>' + (m.pct == null ? '—' : E(m.pct) + '%') + '</b><span>النسبة · Percentage</span></div><div><b dir="auto" style="font-family:A,S">' + E(m.grade || '—') + '</b><span>التقدير · Grade</span></div></div>';
+      h += '<p class="mu" style="margin:14px 0 0">رمز الشهادة · Code: <b class="en">' + E(code) + '</b></p>';
+    }
+    out.innerHTML = h;
+  };
+  if (!code) return show('none');
+  fetch('api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'verify', code }) })
+    .then(r => r.ok ? r.json().then(x => show(x.state, x)) : show('none'))
+    .catch(() => { out.innerHTML = '<p>تعذّر الاتصال، حاول مرة أخرى. Could not connect; try again.</p>'; });
+})();
+</script>
+</body>
+</html>
