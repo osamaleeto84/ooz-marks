@@ -195,3 +195,34 @@ svg .draw{stroke-dasharray:1600;stroke-dashoffset:1600;animation:anDraw 1.4s eas
 .lnk{background:none;border:0;color:var(--goldd);font:inherit;font-weight:800;cursor:pointer;padding:0}.lnk.warn{color:var(--red)}
 @keyframes suiteUp{from{transform:translateY(100%)}}@keyframes suitePop{from{transform:scale(.3) rotate(-20deg);opacity:0}}
 @media (prefers-reduced-motion:reduce){.suite-ok,.suite-ov .dlg{animation:none}}
+/* 2.7: coursework (subject dialog, teacher's entry) and remarks (behaviour…), the spreadsheet's paper sizes */
+.cwbox{border:1px solid var(--line);border-radius:16px;padding:12px 14px;background:var(--card);display:flex;flex-direction:column;gap:10px}
+.cwbox .lb{font-size:13px;font-weight:700;color:var(--mute)}
+.cwit{display:flex;align-items:center;gap:8px}.cwit .k{width:28px;height:28px;border-radius:9px;background:var(--soft);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:var(--goldd);flex:none}
+.cwit .inp{min-height:38px}.cwit [data-cn]{flex:1;min-width:0}.cwit [data-cm]{width:74px;flex:none;text-align:center}
+.cweq{background:var(--side);color:#FBEEE2;border-radius:14px;padding:10px 14px;font-size:13.5px;line-height:1.8}.cweq b{color:#F5C451;font-family:S}
+.cwcard{display:flex;flex-direction:column;gap:10px;padding:12px 14px}.cwcard .nm{font-family:S,A,sans-serif;font-size:15px}
+.cwgrid{display:grid;grid-template-columns:repeat(var(--n,6),minmax(0,1fr));gap:6px}
+.cwleg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;padding:10px 14px}.cwleg b{display:inline-flex;width:22px;height:22px;border-radius:7px;background:var(--soft);color:var(--goldd);align-items:center;justify-content:center;font-size:12px}
+.cwu{display:flex;flex-direction:column;gap:3px;min-width:0}.cwu small{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.mark.sm{width:100%;min-height:40px;font-size:15px;border-radius:10px}.mark.ab{color:var(--red)}
+.cwex{gap:8px}.cwtot{background:var(--side);color:#F5C451;border-radius:10px;padding:6px 12px;font-size:13px;white-space:nowrap}.cwtot b{font-family:S}.cwtot.fail{color:#FF9C88}
+.cwtag b{font-family:S}
+.rmcards{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.rmcard{display:flex;flex-direction:column;gap:10px}.rmcard .av{width:36px;height:36px;border-radius:11px;background:var(--soft);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--goldd);flex:none}
+.rmit{display:flex;flex-direction:column;gap:6px}.rmch{gap:6px}.rmch .chip{min-height:34px;padding:0 12px}
+.rmch .chip.on.rk0{background:var(--green);border-color:var(--green);color:#fff}.rmch .chip.on.rk1{background:var(--blue);border-color:var(--blue);color:#fff}.rmch .chip.on.rk2{background:#B97A1C;border-color:#B97A1C;color:#fff}.rmch .chip.on.rk3{background:var(--red);border-color:var(--red);color:#fff}
+.rmnote{min-height:40px!important}
+.rmset{border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}.rmset.blank{border-style:dashed}
+.rmset .chip input{accent-color:#B97A1C;margin:0}.rmset label.chip{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.rmrev{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:14px;padding:10px 14px;background:var(--hi)}
+.sizes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.sz{border:1.5px solid var(--line);border-radius:14px;background:var(--card);padding:10px 4px 8px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;color:var(--ink);font:inherit}
+.sz i{display:block;border:1.5px solid var(--mute);border-radius:3px;background:var(--bg);margin-bottom:4px}
+.sz b{font-size:16px}.sz small{font-size:11px;color:var(--mute)}.sz .rec{font-size:11px;color:var(--green);font-weight:700}
+.sz.on{background:var(--side);border-color:var(--side);color:#F5C451}.sz.on i{border-color:#F5C451;background:#3a3732}.sz.on small{color:#D9CFC2}.sz.on .rec{color:#9FE0B3}
+/* 2.9: notifications, the change log */
+.ib.bell{position:relative}.ib.bell .badge{position:absolute;top:-5px;inset-inline-end:-5px;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:var(--red);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg,#fff)}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}@media(max-width:760px){.grid3{grid-template-columns:1fr 1fr}}
+.chg{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;padding:6px 10px;border-radius:10px;background:var(--soft);font-size:13px;line-height:1.7;white-space:normal}
+.logi .mid small{margin-top:4px}
