@@ -132,6 +132,65 @@ function tabSubjects(A, P) {
   return h;
 }
 
+/* ---------- tab: achievement — the share of the full marks the students got, by class, by teacher, and each subject
+   within a stage (all its classes of that stage together) ---------- */
+function achieve(A) {
+  const ent = [];   // one entry per student per subject with a mark: v = % of the subject's full mark
+  for (const g of A.subjects.values()) for (const p of g.per) for (const y of p.vals) ent.push({ v: y.v, ok: !y.x.fid.has(p.s.id), s: p.s, c: p.c, sk: key(p.s.name) });
+  const grp = (f, label) => { const m = new Map(); ent.forEach(e => { const k = f(e); if (k == null) return; if (!m.has(k)) m.set(k, { k, es: [], label: label(e) }); m.get(k).es.push(e); });
+    return [...m.values()].map(x => Object.assign(x, { ach: avg(x.es.map(e => e.v)), pass: x.es.filter(e => e.ok).length / x.es.length * 100, n: x.es.length })).sort((a, b) => b.ach - a.ach); };
+  const cls = grp(e => e.c.id, e => e.c.name);
+  const tch = grp(e => e.s.teacherId || null, e => nameOf(e.s.teacherId) || t('معلم', 'Teacher'));
+  tch.forEach(x => { x.subs = [...new Set(x.es.map(e => e.s.name + ' · ' + e.c.name))]; });
+  const stKey = e => (e.c.section || 'en') + ':' + e.c.stage;
+  const stages = grp(stKey, e => stageOf(e.c));
+  const sub = grp(e => stKey(e) + '|' + e.sk, e => e.s.name);
+  sub.forEach(x => { x.stage = stKey(x.es[0]); x.classes = [...new Set(x.es.map(e => e.c.name))]; x.tch = [...new Set(x.es.map(e => e.s.teacherId).filter(Boolean))].map(nameOf); });
+  return { all: avg(ent.map(e => e.v)), cls, tch, stages, sub };
+}
+function tabAchieve(A) {
+  const X = achieve(A);
+  if (!X.cls.length) return card(t('نسبة التحصيل', 'Achievement'), empty());
+  const bar = (rows, sub) => rows.map(x => ({ label: x.label, sub: sub(x), value: r1(x.ach), color: levelColor(x.ach) }));
+  const bo = label => ({ avg: X.all == null ? null : r1(X.all), avgLabel: t('تحصيل المدرسة', 'School'), label });
+  const row = (cells, lv) => '<tr>' + cells.map((c, i) => '<td' + (i ? ' class="en"' : '') + '>' + c + '</td>').join('') + '<td>' + C.cubes(level(lv), levelColor(lv)) + '</td></tr>';
+  const table = (head, body) => '<div class="tw"><table class="rank"><thead><tr>' + head.map(x => '<th>' + x + '</th>').join('') + '<th>' + t('المستوى', 'Level') + '</th></tr></thead><tbody>' + body + '</tbody></table></div>';
+  const nm = (a, b) => '<b>' + E(a) + '</b><br><small class="mu">' + E(b) + '</small>';
+  const bestT = X.tch[0], bestS = X.sub[0];
+  PDF.push({ k: 'kpis', items: [[t('تحصيل المدرسة', 'School achievement'), pc(X.all)], [t('أعلى فصل', 'Top class'), X.cls[0].label + ' · ' + pc(X.cls[0].ach)], [t('أعلى معلم', 'Top teacher'), bestT ? bestT.label + ' · ' + pc(bestT.ach) : '—'], [t('أعلى مادة في مرحلة', 'Top subject in a stage'), bestS ? bestS.label + ' · ' + pc(bestS.ach) : '—']] });
+  let h = '<div class="kpis">' + kpi(t('تحصيل المدرسة', 'School achievement'), pc(X.all), t('مجموع الدرجات من الدرجة الكاملة', 'marks got out of the full marks')) +
+    kpi(t('أعلى فصل', 'Top class'), pc(X.cls[0].ach), E(X.cls[0].label), '', 'green') +
+    kpi(t('أعلى معلم', 'Top teacher'), bestT ? pc(bestT.ach) : '—', bestT ? E(bestT.label) : '—') +
+    kpi(t('أعلى مادة في مرحلة', 'Top subject in a stage'), bestS ? pc(bestS.ach) : '—', bestS ? E(bestS.label) + ' · ' + E(X.stages.find(z => z.k === bestS.stage).label) : '—') + '</div>';
+  // 1) the classes
+  const ci = bar(X.cls, x => pc(x.pass) + ' ' + t('نجاح', 'pass'));
+  const ch = [t('الفصل', 'Class'), t('المرحلة', 'Stage'), t('الدرجات', 'Marks'), t('نسبة التحصيل', 'Achievement'), t('النجاح', 'Pass')], chS = [ch[0], ch[3], ch[4]];
+  addChart(t('نسبة تحصيل كل فصل', 'Achievement of each class'), C.bars(ci, Object.assign({ light: true }, bo(t('تحصيل كل فصل', 'Each class')))));
+  addTable(t('نسبة تحصيل كل فصل', 'Achievement of each class'), ch, X.cls.map(x => [x.label, stageOf(x.es[0].c), x.n, pc(x.ach), pc(x.pass)]));
+  h += '<div class="anrow">' + card(t('نسبة تحصيل كل فصل', 'Achievement of each class'), C.bars(ci, bo(t('تحصيل كل فصل', 'Each class'))), t('ما حصّله طلاب الفصل من الدرجة الكاملة في كل المواد · الخط المتقطّع تحصيل المدرسة', 'What the class got of the full marks in all subjects · dashed line: the school'), 'w2') +
+    card(t('ترتيب الفصول بالتحصيل', 'Classes by achievement'), table(chS, X.cls.map(x => row([nm(x.label, stageOf(x.es[0].c)), '<b>' + pc(x.ach) + '</b>', pc(x.pass)], x.ach)).join(''))) + '</div>';
+  // 2) the teachers
+  if (X.tch.length) {
+    const ti = bar(X.tch, x => x.subs.length + ' ' + t('مادة/فصل', 'subject/class'));
+    const th = [t('المعلم', 'Teacher'), t('المواد والفصول', 'Subjects and classes'), t('الدرجات', 'Marks'), t('نسبة التحصيل', 'Achievement'), t('النجاح', 'Pass')], thS = [th[0], th[3], th[4]];
+    addChart(t('نسبة تحصيل طلاب كل معلم', 'Achievement by teacher'), C.bars(ti, Object.assign({ light: true }, bo(t('تحصيل كل معلم', 'Each teacher')))));
+    addTable(t('نسبة تحصيل طلاب كل معلم', 'Achievement by teacher'), th, X.tch.map(x => [x.label, x.subs.join('، '), x.n, pc(x.ach), pc(x.pass)]));
+    h += '<div class="anrow">' + card(t('نسبة تحصيل طلاب كل معلم', 'Achievement by teacher'), C.bars(ti, bo(t('تحصيل كل معلم', 'Each teacher'))), t('ما حصّله طلابه في المواد التي يدرّسها، في كل فصوله', 'What their students got in the subjects they teach, in all their classes'), 'w2') +
+      card(t('ترتيب المعلمين بالتحصيل', 'Teachers by achievement'), table(thS, X.tch.map(x => row([nm(x.label, x.subs.join('، ')), '<b>' + pc(x.ach) + '</b>', pc(x.pass)], x.ach)).join(''))) + '</div>';
+  }
+  // 3) each subject in a stage
+  const st = X.stages.find(z => z.k === D.an.stage) || X.stages[0]; D.an.stage = st.k;
+  const rows = X.sub.filter(x => x.stage === st.k);
+  const si = bar(rows, x => x.classes.join('، '));
+  const sh = [t('المادة', 'Subject'), t('الفصول', 'Classes'), t('المعلم', 'Teacher'), t('الدرجات', 'Marks'), t('نسبة التحصيل', 'Achievement'), t('النجاح', 'Pass')], shS = [sh[0], sh[4], sh[5]];
+  addChart(t('نسبة تحصيل كل مادة', 'Achievement of each subject') + ' · ' + st.label, C.bars(si, Object.assign({ light: true }, { avg: r1(st.ach), avgLabel: t('تحصيل المرحلة', 'Stage'), label: st.label })));
+  addTable(t('المواد في المرحلة', 'Subjects in the stage') + ' · ' + st.label, sh, rows.map(x => [x.label, x.classes.join('، '), x.tch.join('، ') || '—', x.n, pc(x.ach), pc(x.pass)]));
+  h += chips('stage', X.stages.map(z => [z.k, z.label + ' · ' + r1(z.ach) + '%']), st.k) +
+    '<div class="anrow">' + card(t('نسبة تحصيل كل مادة في', 'Achievement of each subject in') + ' ' + E(st.label), si.length ? C.bars(si, { avg: r1(st.ach), avgLabel: t('تحصيل المرحلة', 'Stage'), label: st.label }) : empty(), t('كل فصول المرحلة معاً · الخط المتقطّع تحصيل المرحلة كلها', 'All the stage\'s classes together · dashed line: the whole stage'), 'w2') +
+    card(t('المواد في المرحلة', 'Subjects in the stage'), table(shS, rows.map(x => row([nm(x.label, x.classes.join('، ') + (x.tch.length ? ' · ' + x.tch.join('، ') : '')), '<b>' + pc(x.ach) + '</b>', pc(x.pass)], x.ach)).join(''))) + '</div>';
+  return h;
+}
+
 /* ---------- tab 3: one student ---------- */
 function tabStudent(A, P) {
   const all = A.students.slice().sort((a, b) => a.cls.name.localeCompare(b.cls.name) || a.st.name.localeCompare(b.st.name));
@@ -198,7 +257,7 @@ function tabClassSubject(A, P) {
 }
 
 /* ---------- the screen ---------- */
-const TABS = [['classes', 'الفصول', 'Classes'], ['subjects', 'المواد', 'Subjects'], ['student', 'الطالب', 'Student'], ['cs', 'مادة في فصل', 'Subject in a class']];
+const TABS = [['classes', 'الفصول', 'Classes'], ['ach', 'نسبة التحصيل', 'Achievement'], ['subjects', 'المواد', 'Subjects'], ['student', 'الطالب', 'Student'], ['cs', 'مادة في فصل', 'Subject in a class']];
 const screen = async function (p) {
   D.an = D.an || { tab: 'classes', sec: 'all' }; if (p && p.tab) D.an.tab = p.tab; if (p && p.cls) { D.an.cls = p.cls; D.an.tab = 'cs'; }
   const secs = [...new Set(D.data.classes.map(c => c.section || 'en'))], sec = secs.length > 1 ? D.an.sec : 'all';
@@ -207,7 +266,7 @@ const screen = async function (p) {
   const head = '<div class="row anbar"><nav class="seg" aria-label="' + t('أنواع التحليل', 'Analysis') + '">' + TABS.map(([k, a, e]) => '<button class="' + (D.an.tab === k ? 'on' : '') + '" data-ant="' + k + '">' + t(a, e) + '</button>').join('') + '</nav><span class="grow"></span>' +
     (secs.length > 1 ? chips('sec', [['all', t('كل الأقسام', 'All sections')], ['en', t('الإنجليزي', 'English')], ['ar', t('العربي', 'Arabic')]], sec) : '') +
     '<button class="btn g sm" id="anX">' + ic('down', 's') + 'Excel</button><button class="btn sm" id="anP">' + ic('print', 's') + t('تصدير PDF', 'Export PDF') + '</button></div>';
-  const body = head + (D.an.tab === 'subjects' ? tabSubjects(A, P) : D.an.tab === 'student' ? tabStudent(A, P) : D.an.tab === 'cs' ? tabClassSubject(A, P) : tabClasses(A, P, sec));
+  const body = head + (D.an.tab === 'ach' ? tabAchieve(A) : D.an.tab === 'subjects' ? tabSubjects(A, P) : D.an.tab === 'student' ? tabStudent(A, P) : D.an.tab === 'cs' ? tabClassSubject(A, P) : tabClasses(A, P, sec));
   const tabName = t(TABS.find(x => x[0] === D.an.tab)[1], TABS.find(x => x[0] === D.an.tab)[2]);
   return { title: t('تحليل النتيجة', 'Result analysis'), sub: tabName + (D.data.term ? ' · ' + E(termLabel(D.data.term)) : '') + (P ? ' · ' + t('مقارنةً بـ ', 'compared with ') + E(termLabel(P.term)) : ''), body,
     bind(m) {
@@ -216,6 +275,7 @@ const screen = async function (p) {
       $$('[data-sec]', m).forEach(b => b.onclick = () => { D.an.sec = b.dataset.sec; re(); });
       $$('[data-subj]', m).forEach(b => b.onclick = () => { D.an.subj = b.dataset.subj; D.an.tab = 'subjects'; re(); });
       $$('[data-cls]', m).forEach(b => b.onclick = () => { D.an.cls = +b.dataset.cls; D.an.csub = null; re(); });
+      $$('[data-stage]', m).forEach(b => b.onclick = () => { D.an.stage = b.dataset.stage; re(); });
       $$('[data-csub]', m).forEach(b => b.onclick = () => { D.an.csub = +b.dataset.csub; re(); });
       $$('[data-goc]', m).forEach(b => b.onclick = () => { D.an.cls = +b.dataset.goc; D.an.csub = null; D.an.tab = 'cs'; re(); });
       const s = $('#anStu', m); if (s) s.onchange = () => { D.an.stu = +s.value; re(); };
@@ -243,6 +303,10 @@ async function excel(A) {
   const groups = [...A.subjects.values()];
   sheet('Subjects', [['Subject', 'Class', 'Teacher', 'Students', 'Average %', 'Pass %', 'Absent']].concat(groups.flatMap(g => g.per.map(p => [g.name, p.c.name, p.s.teacherId ? nameOf(p.s.teacherId) : '', p.vals.length, p.avg == null ? '' : r1(p.avg), p.pass == null ? '' : r1(p.pass), p.absent]))), [24, 20, 22, 9, 10, 9, 8]);
   sheet('Students', [['Class', 'Student', 'Total', 'Out of', '%', 'Grade', RON() ? 'Rank' : '', 'Failed subjects']].concat(A.students.map(x => [x.cls.name, x.st.name, x.pct == null ? '' : x.r.total.got, x.pct == null ? '' : x.r.total.max, x.pct == null ? '' : r1(x.pct), (x.cls.section === 'ar' ? x.r.total.label : x.r.total.grade) || '', x.rank && RON() ? x.rank + ' / ' + x.of : '', x.fails.join(', ')])), [20, 32, 8, 8, 8, 10, 8, 30]);
+  const Y = achieve(A), R = v => v == null ? '' : r1(v);
+  sheet('Achievement', [['By class'], ['Class', 'Stage', 'Marks', 'Achievement %', 'Pass %']].concat(Y.cls.map(x => [x.label, stageOf(x.es[0].c), x.n, R(x.ach), R(x.pass)]),
+    [[], ['By teacher'], ['Teacher', 'Subjects and classes', 'Marks', 'Achievement %', 'Pass %']], Y.tch.map(x => [x.label, x.subs.join(', '), x.n, R(x.ach), R(x.pass)]),
+    [[], ['By subject in each stage'], ['Stage', 'Subject', 'Classes', 'Marks', 'Achievement %', 'Pass %']], Y.sub.slice().sort((a, b) => a.stage.localeCompare(b.stage) || b.ach - a.ach).map(x => [Y.stages.find(z => z.k === x.stage).label, x.label, x.classes.join(', '), x.n, R(x.ach), R(x.pass)])), [26, 34, 26, 10, 14, 9]);
   const names = groups.map(g => g.name);
   sheet('Marks %', [['Class', 'Student'].concat(names)].concat(A.students.map(x => [x.cls.name, x.st.name].concat(names.map(n => { const s = x.cls && A.classes.find(c => c.c.id === x.cls.id).subs.find(y => key(y.name) === key(n)); return s && x.per[s.id] != null ? r1(x.per[s.id]) : ''; })))), [20, 32].concat(names.map(() => 12)));
   await N.saveFile({ name: 'Ooz-Marks-analysis-' + fileSafe(term || 'term') + '.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: X.write(wb, { type: 'base64', bookType: 'xlsx' }) });
