@@ -409,8 +409,9 @@ SCREENS.students = async p => {
     '<div class="step"><i>2</i><div class="col" style="gap:6px"><b>' + t('املأه ثم ارفعه', 'Fill it in, then upload it') + '</b><button class="btn sm" id="upl" style="align-self:flex-start">' + ic('up', 's') + t('رفع الملف', 'Upload file') + '</button></div></div>' +
     (imp ? '<div class="step"><i>3</i><div class="col grow" style="gap:8px"><b>' + t('راجع قبل الحفظ', 'Review before saving') + '</b>' + (imp.ok.length ? '<div class="note ok">' + ic('check', 's') + imp.ok.length + ' ' + t('طالباً جاهزون', 'students ready') + '</div>' : '') +
       (imp.errors.length ? '<div class="note bad" style="flex-direction:column;gap:2px"><b style="color:var(--red)">' + imp.errors.length + ' ' + t('صفوف بها مشكلة (صححها في الملف وارفعه مرة أخرى):', 'rows with a problem (fix the file and upload again):') + '</b>' + imp.errors.slice(0, 12).map(e => '<span>' + t('الصف ', 'Row ') + e.row + ': ' + E(e.msg) + '</span>').join('') + '</div>' : '') +
-      '<div class="row"><button class="btn sm" id="impgo"' + (imp.errors.length || !imp.ok.length ? ' disabled' : '') + '>' + ic('check', 's') + t('إضافة ', 'Add ') + imp.ok.length + t(' طالباً', ' students') + '</button><button class="btn g sm" id="impx">' + t('إلغاء', 'Cancel') + '</button></div></div></div>' : '') + '</section>' +
-    '<section class="c pad main col">' + (c ? '<div class="row"><h2 class="grow en" style="font-size:20px">' + E(c.name) + ' <span class="mu" style="font-size:14px;font-family:A,S">· ' + list.length + ' ' + t('طالباً', 'students') + '</span></h2>' + classSelect('cls', c.id) + '<button class="btn" id="adds">' + ic('plus', 's') + t('إضافة طالب', 'Add student') + '</button></div>' +
+      '<div class="row"><button class="btn sm" id="impgo"' + (imp.errors.length || !imp.ok.length ? ' disabled' : '') + '>' + ic('check', 's') + t('إضافة ', 'Add ') + imp.ok.length + t(' طالباً', ' students') + '</button><button class="btn g sm" id="impx">' + t('إلغاء', 'Cancel') + '</button></div></div></div>' : '') +
+    (d.students && d.students.length ? '<div class="col" style="gap:8px;margin-top:auto;padding-top:14px;border-top:1px solid rgba(127,127,127,.25)"><b>' + t('حذف جماعي', 'Bulk delete') + '</b><span class="mu" style="font-size:13px;line-height:1.6">' + t('مثلاً في بداية عام دراسي جديد. خذ نسخة احتياطية أولاً.', 'For example at the start of a new school year. Take a backup first.') + '</span><button class="btn d sm" id="delall" style="align-self:flex-start">' + ic('trash', 's') + t('حذف جميع الطلاب', 'Delete all students') + ' (' + d.students.length + ')</button></div>' : '') + '</section>' +
+    '<section class="c pad main col">' + (c ? '<div class="row"><h2 class="grow en" style="font-size:20px">' + E(c.name) + ' <span class="mu" style="font-size:14px;font-family:A,S">· ' + list.length + ' ' + t('طالباً', 'students') + '</span></h2>' + classSelect('cls', c.id) + (list.length ? '<button class="btn d" id="delcls">' + ic('trash', 's') + t('حذف طلاب الفصل', 'Delete class students') + '</button>' : '') + '<button class="btn" id="adds">' + ic('plus', 's') + t('إضافة طالب', 'Add student') + '</button></div>' +
       (list.length ? '<div class="tw"><table><thead><tr><th>#</th><th>' + t('الاسم الكامل (كما في الشهادة)', 'Full name (as on the report)') + '</th><th>' + t('رقم الطالب', 'Number') + '</th><th>' + t('الإعفاء', 'Exempt') + '</th><th></th></tr></thead><tbody>' +
         list.map((s, i) => '<tr><td class="en mu">' + (i + 1) + '</td><td class="en"><b>' + E(s.name) + '</b></td><td class="en mu">' + E(s.number || '') + '</td><td>' + ((s.exempt || []).map(id => '<span class="tag en">' + E(subsN.get(id) || '') + '</span>').join(' ') || '<span class="mu">—</span>') + '</td><td><button class="ib sm" data-st="' + s.id + '" aria-label="' + t('تعديل', 'Edit') + '">' + ic('edit', 's') + '</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="empty">' + t('لا يوجد طلاب في هذا الفصل', 'No students in this class') + '</div>') +
       '<p class="mu" style="margin:0;font-size:13px">' + t('الطالب المعفى من مادة لا تظهر له في الشهادة، ويُحسب مجموعه من باقي المواد.', 'An exempt subject is left off that student’s report and total.') + '</p>' : noClasses()) + '</section></div>';
@@ -421,8 +422,26 @@ SCREENS.students = async p => {
     $('#tpl', m).onclick = template; $('#upl', m).onclick = importFile;
     const go = $('#impgo', m); if (go) go.onclick = async () => { const r = await run(() => api('importStudents', { rows: D.imp.ok })); if (r.errors && r.errors.length) { toast(t('لم يُحفظ شيء: في الملف أخطاء', 'Nothing saved: the file has errors'), true); return; } D.imp = null; toast(t('أُضيف ', 'Added ') + r.added + t(' طالباً', ' students')); await load(D.data.term.id); render(); };
     const ix = $('#impx', m); if (ix) ix.onclick = () => { D.imp = null; render(); };
+    const dc = $('#delcls', m); if (dc) dc.onclick = () => bulkDelete(c, list.length);
+    const da = $('#delall', m); if (da) da.onclick = () => bulkDelete(null, d.students.length);
   } };
 };
+// Delete the students of one class (c) or of the whole school (c = null). The admin types a word to confirm.
+function bulkDelete(c, n) {
+  const word = t('حذف', 'DELETE');
+  const what = c ? t('جميع طلاب الفصل ', 'all the students of ') + '<b class="en">' + E(c.name) + '</b>' : '<b>' + t('جميع طلاب المدرسة في كل الفصول', 'every student in every class') + '</b>';
+  dialog('<h2 style="color:var(--red)">' + (c ? t('حذف طلاب الفصل', 'Delete class students') : t('حذف جميع الطلاب', 'Delete all students')) + '</h2>' +
+    '<p style="margin:0;font-size:15px;line-height:1.8">' + t('سيُحذف ', 'This deletes ') + what + ' (<b class="en">' + n + '</b> ' + t('طالباً', 'students') + ')' + t(' مع درجاتهم وتعليقاتهم واعتماداتهم في كل الفصول الدراسية. لا يمكن التراجع إلا من نسخة احتياطية.', ' with their marks, comments and approvals in every term. It can only be undone from a backup.') + '</p>' +
+    '<div class="f"><label for="bdw">' + t('للتأكيد اكتب كلمة: ', 'To confirm, type: ') + '<b>' + word + '</b></label><input id="bdw" autocomplete="off"></div>' +
+    '<div class="acts"><button class="btn g" data-x>' + t('إلغاء', 'Cancel') + '</button><button class="btn d" data-ok disabled>' + ic('trash', 's') + t('حذف نهائي', 'Delete for good') + '</button></div>', (o, close) => {
+    const inp = $('#bdw', o), ok = $('[data-ok]', o);
+    inp.oninput = () => { ok.disabled = inp.value.trim().toUpperCase() !== word.toUpperCase(); };
+    $('[data-x]', o).onclick = close;
+    ok.onclick = async () => { if (ok.disabled) return; close();
+      const r = await run(() => api('deleteStudents', c ? { classId: c.id } : { all: true }));
+      toast(t('حُذف ', 'Deleted ') + ((r && r.deleted) || 0) + t(' طالباً', ' students')); await load(D.data.term.id); render(); };
+  });
+}
 function studentDialog(c, s) {
   const subs = D.data.subsOf(c.id);
   dialog('<h2>' + (s ? t('تعديل الطالب', 'Edit student') : t('طالب جديد · ', 'New student · ') + E(c.name)) + '</h2>' +

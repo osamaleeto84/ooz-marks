@@ -66,7 +66,7 @@ root.OozV29Init = function (X) {
   /* ---------- the change log ---------- */
   const ACT = { mark: ['تعديل درجة', 'Mark'], comment: ['تعليق', 'Comment'], remark: ['سلوك وملاحظات', 'Remark'], submit: ['إرسال', 'Sent'], review: ['مراجعة', 'Review'], approve: ['اعتماد', 'Approved'],
     unapprove: ['إلغاء اعتماد', 'Approval removed'], settings: ['الإعدادات', 'Settings'], backup: ['نسخة احتياطية', 'Backup'], restore: ['استعادة نسخة', 'Restore'], importStudents: ['استيراد طلاب', 'Students imported'],
-    deleteClass: ['حذف فصل', 'Class deleted'], deleteSubject: ['حذف مادة', 'Subject deleted'], deleteStudent: ['حذف طالب', 'Student deleted'], suiteImport: ['استيراد ملف المدرسة', 'School file imported'], suiteUndo: ['تراجع عن استيراد', 'Import undone'] };
+    deleteClass: ['حذف فصل', 'Class deleted'], deleteSubject: ['حذف مادة', 'Subject deleted'], deleteStudent: ['حذف طالب', 'Student deleted'], deleteStudents: ['حذف طلاب', 'Students deleted'], suiteImport: ['استيراد ملف المدرسة', 'School file imported'], suiteUndo: ['تراجع عن استيراد', 'Import undone'] };
   const STATE = { director: ['المدير الأكاديمي', 'academic director'], principal: ['المدير', 'principal'], returned: ['أُعيدت', 'returned'] };
   const val = v => v == null || v === '' ? '<span class="mu">' + t('فارغ', 'empty') + '</span>' : '<b class="en">' + E(v) + '</b>';
   function line(x) {
@@ -76,6 +76,7 @@ root.OozV29Init = function (X) {
     else if (x.action === 'comment' || x.action === 'remark') what = E([x.student, d.item, x.cls].filter(Boolean).join(' · ')) + '<div class="chg" style="display:block"><s class="mu">' + E(d.from || '') + '</s>' + (d.from ? '<br>' : '') + E(d.to || '') + '</div>';
     else if (x.action === 'submit' || x.action === 'review') { const k = STATE[d.to] || [d.to, d.to]; what = E([x.subject, x.cls].filter(Boolean).join(' · ') || (d.kind === 'class' ? t('تعليقات الفصل', 'Class comments') : '')) + ' → ' + t(k[0], k[1]) + (d.note ? '<div class="chg" style="display:block">' + E(d.note) + '</div>' : ''); }
     else if (x.action === 'approve' || x.action === 'unapprove') what = (d.count || 0) + ' ' + t('طالب', 'students');
+    else if (x.action === 'deleteStudents') what = (d.all ? t('كل الفصول', 'All classes') : E(d.cls || '')) + ' · ' + (d.count || 0) + ' ' + t('طالب', 'students');
     else if (x.action === 'restore') what = (d.students || 0) + ' ' + t('طالب', 'students') + ' · ' + (d.marks || 0) + ' ' + t('درجة', 'marks') + (d.at ? ' · ' + t('نسخة ', 'backup of ') + day(d.at) : '');
     return '<div class="li logi" style="cursor:default;align-items:flex-start"><span class="tag ' + (x.action === 'mark' ? 'wa' : x.action === 'restore' || /^delete/.test(x.action) ? 'bad' : x.action === 'approve' ? 'ok' : 'in') + '" style="margin-top:3px">' + t(a[0], a[1]) + '</span>' +
       '<span class="mid"><span style="font-size:14px;line-height:1.7">' + what + '</span><small>' + E(x.by || t('حساب محذوف', 'Removed account')) + ' · <span class="en">' + E(when(x.at)) + '</span></small></span></div>';
