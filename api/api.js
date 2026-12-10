@@ -407,6 +407,17 @@ const OPS = {
   deleteStudent: { roles: ['admin'], sys: true, write: true, async run(ctx, b) {
     await q('DELETE FROM students WHERE id=$1 AND school_id=$2', [int(b.id), ctx.school.id]); await audit(ctx, 'deleteStudent', { id: int(b.id) }); return { ok: true };
   } },
+  // Delete every student of one class, or of the whole school (their marks, comments and approvals go with them).
+  deleteStudents: { roles: ['admin'], sys: true, write: true, async run(ctx, b) {
+    if (b.all === true) {
+      const r = await q('DELETE FROM students WHERE school_id=$1 RETURNING id', [ctx.school.id]);
+      await audit(ctx, 'deleteStudents', { all: true, count: r.length }); return { deleted: r.length };
+    }
+    const cls = await one('SELECT id, name FROM classes WHERE id=$1 AND school_id=$2', [int(b.classId), ctx.school.id]);
+    if (!cls) throw new Fail(404, 'class');
+    const r = await q('DELETE FROM students WHERE school_id=$1 AND class_id=$2 RETURNING id', [ctx.school.id, cls.id]);
+    await audit(ctx, 'deleteStudents', { classId: cls.id, cls: cls.name, count: r.length }); return { deleted: r.length };
+  } },
   // Rows already checked on the device; checked again here. Nothing is written if any row is wrong.
   importStudents: { roles: ['admin'], sys: true, write: true, async run(ctx, b) {
     const rows = Array.isArray(b.rows) ? b.rows.slice(0, 3000) : [];
