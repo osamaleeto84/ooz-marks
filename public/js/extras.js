@@ -107,7 +107,7 @@ root.OozExtrasInit = function (X) {
       // Enter: the next box (tests, then the exam, then the next student)
       const all = () => $$('[data-it]:not([disabled]),[data-mark]:not([disabled])', m);
       all().forEach(inp => inp.addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); const a = all(), i = a.indexOf(inp); if (a[i + 1]) a[i + 1].focus(); else inp.blur(); }));
-      const sb = $('#send', m); if (sb) sb.onclick = async () => { clearTimeout(timer); await run(() => flush()); if (!(await confirmBox(t('إرسال درجات ' + E(s.name) + ' · ' + E(c.name) + ' للمراجعة؟ بعدها لا يمكنك التعديل إلا إذا أُعيدت إليك.', 'Send ' + E(s.name) + ' · ' + E(c.name) + ' for review? You cannot edit afterwards unless it comes back to you.'), t('إرسال', 'Send')))) return;
+      const sb = $('#send', m); if (sb) sb.onclick = async () => { clearTimeout(timer); await run(() => flush()); if (D.preSend && !(await D.preSend(s, c, studs))) return; if (!(await confirmBox(t('إرسال درجات ' + E(s.name) + ' · ' + E(c.name) + ' للمراجعة؟ بعدها لا يمكنك التعديل إلا إذا أُعيدت إليك.', 'Send ' + E(s.name) + ' · ' + E(c.name) + ' for review? You cannot edit afterwards unless it comes back to you.'), t('إرسال', 'Send')))) return;
         await run(() => api('submitMarks', { termId: d.term.id, subjectId: s.id }), t('تم الإرسال', 'Sent')); await load(d.term.id); render(); };
       D.leaving = () => { clearTimeout(timer); return flush(); };
       paint();

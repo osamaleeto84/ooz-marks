@@ -1,7 +1,7 @@
 /* Ooz Marks — students' results: principal dashboard, teachers' marks, class teachers' comments, review, approval, printing. */
 (function () {
 'use strict';
-const VERSION = '2.9.0';
+const VERSION = '3.0.0';
 const API_DEFAULT = 'https://ooz-marks.vercel.app';
 const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -57,13 +57,24 @@ const ERR = {
   self: ['لا يمكنك تعطيل حسابك أو تغيير دوره', 'You cannot disable your own account or change its role'], owner: ['مفتاح المالك غير صحيح', 'Owner key is wrong'], role: ['ليس من صلاحياتك', 'Not allowed for your account'],
   cw_items: ['أضف اختباراً واحداً على الأقل لأعمال السنة', 'Add at least one coursework test'], cw_weight: ['درجة أعمال السنة يجب أن تكون أقل من درجة المادة', 'The coursework must be less than the subject’s mark'],
   cw_show: ['اختر أين تظهر أعمال السنة', 'Pick where the coursework shows'], remark: ['هذا البند غير مفعّل', 'This remark is not switched on'], cw_off: ['أعمال السنة غير مفعّلة لهذه المادة', 'Coursework is off for this subject'], cw_item: ['اختبار غير موجود', 'Unknown test'],
-  network: ['تعذّر الاتصال بالخادم. تأكد من الإنترنت', 'Cannot reach the server. Check the internet'], server: ['خطأ في الخادم، حاول بعد قليل', 'Server error, try again shortly'],
+  network: ['تعذّر الاتصال بالخادم. تأكد من الإنترنت', 'Cannot reach the server. Check the internet'], offline: ['أنت غير متصل وهناك تعديلات لم تُرفع بعد. اتصل بالإنترنت أولاً', 'You are offline with changes not uploaded yet. Connect to the internet first'],
+  code_wrong: ['الرمز غير صحيح', 'The code is wrong'], code_expired: ['انتهت صلاحية الرمز. سجّل الدخول من جديد', 'The code has expired. Sign in again'], mail_off: ['البريد غير مُعدّ على الخادم', 'E-mail is not set up on the server'], mail_failed: ['تعذّر إرسال البريد', 'Could not send the e-mail'],
+  email: ['بريد إلكتروني غير صالح', 'Invalid e-mail address'], year_exists: ['هذا العام موجود بالفعل', 'That year already exists'], server: ['خطأ في الخادم، حاول بعد قليل', 'Server error, try again shortly'],
 };
 const errText = e => { const k = e && (e.code || e.message); const m = ERR[k]; if (m) return t(m[0], m[1]) + (k === 'missing' && e.detail ? ' (' + e.detail + ')' : ''); return String(k || t('حدث خطأ', 'Something went wrong')); };
 let toastT;
 const toast = (m, err) => { $$('.toast').forEach(x => x.remove()); const d = document.createElement('div'); d.className = 'toast' + (err ? ' err' : ''); d.setAttribute('role', 'status'); d.textContent = m; document.body.appendChild(d); clearTimeout(toastT); toastT = setTimeout(() => d.remove(), err ? 4500 : 2600); };
 const busy = on => { let b = $('.busy'); if (on && !b) { b = document.createElement('div'); b.className = 'busy'; b.innerHTML = '<i></i>'; document.body.appendChild(b); } else if (!on && b) b.remove(); };
-async function api(op, body) {
+/* 3.0: working without the internet. The last screens' data is kept on the device; marks, comments and remarks typed
+   offline wait in a queue and go up by themselves when the connection is back (in the order they were typed). */
+const QUEUED = new Set(['saveMarks', 'saveCw', 'saveComment', 'saveRemark']);
+const cacheKey = (op, body) => 'oozm-c-' + D.cfg.code + '-' + D.cfg.user + '-' + op + '-' + ((body && body.termId) || '');
+const qKey = () => 'oozm-q-' + D.cfg.code + '-' + D.cfg.user;
+const queue = () => { try { return JSON.parse(localStorage.getItem(qKey()) || '[]'); } catch (e) { return []; } };
+const setQueue = q => { try { localStorage.setItem(qKey(), JSON.stringify(q)); } catch (e) {} paintNet(); };
+function paintNet() { const el = $('#net'); if (!el) return; const n = queue().length; el.style.display = n || D.offline ? '' : 'none';
+  el.innerHTML = ic('warn', 's') + (D.offline ? t('غير متصل', 'Offline') : '') + (n ? (D.offline ? ' · ' : '') + n + t(' بانتظار الرفع', ' waiting to upload') : ''); }
+async function send(op, body) {
   let r;
   if (window.OOZ_DEMO) {   // the demo: the server code runs inside the app
     const demo = await window.OOZ_DEMO, x = await demo.call(Object.assign({ op }, body || {}, { __owner: undefined }), D.cfg.token, body && body.__owner);
@@ -75,6 +86,41 @@ async function api(op, body) {
   if (r.status === 403 && j.error === 'must_change') { D.me && (D.me.user.mustChange = true); showPassword(true); throw Object.assign(new Error('must_change'), { code: 'must_change', silent: true }); }
   if (!r.ok) throw Object.assign(new Error(j.error || 'server'), { code: j.error || 'server', detail: j.detail, status: r.status });
   return j;
+}
+let syncing = null;
+function sync() {
+  if (syncing) return syncing;
+  syncing = (async () => {
+    let q = queue(), up = 0; const bad = [];
+    while (q.length) {
+      const it = q[0];
+      try { await send(it.op, it.body); up++; D.offline = false; }
+      catch (e) { if (e.code === 'network') { D.offline = true; break; } if (e.silent) break; bad.push(errText(e)); }
+      q = queue().slice(1); setQueue(q);
+    }
+    if (up) toast(t('رُفع ' + up + ' تعديلاً حُفظ دون اتصال', up + ' change(s) saved offline were uploaded'));
+    if (bad.length) toast(t('تعذّر رفع بعض التعديلات: ', 'Some changes could not be uploaded: ') + bad[0], true);
+    paintNet();
+  })().finally(() => { syncing = null; });
+  return syncing;
+}
+window.addEventListener('online', () => sync());
+setInterval(() => { if (queue().length && D.cfg.token) sync(); }, 20000);
+async function api(op, body) {
+  const cached = (op === 'data' || op === 'me') && !window.OOZ_DEMO;
+  if (!QUEUED.has(op) && queue().length && !['me', 'data', 'login', 'login2', 'register', 'logout'].includes(op) && !window.OOZ_DEMO) { await sync(); if (queue().length) throw Object.assign(new Error('offline'), { code: 'offline' }); }
+  try {
+    const j = await send(op, body);
+    if (D.offline) { D.offline = false; paintNet(); if (queue().length) sync(); }
+    if (cached) { try { localStorage.setItem(cacheKey(op, body), JSON.stringify(j)); } catch (e) {} }
+    return j;
+  } catch (e) {
+    if (e.code !== 'network' || window.OOZ_DEMO) throw e;
+    D.offline = true; paintNet();
+    if (cached) { const c = localStorage.getItem(cacheKey(op, body)) || (op === 'data' ? localStorage.getItem(cacheKey(op, {})) : null); if (c) return JSON.parse(c); }
+    if (QUEUED.has(op)) { const q = queue(); q.push({ op, body, at: Date.now() }); setQueue(q); return { saved: (body.entries || [1]).length, queued: true, ok: true }; }
+    throw e;
+  }
 }
 async function run(fn, okMsg) { busy(true); try { const r = await fn(); busy(false); if (okMsg) toast(okMsg); return r; } catch (e) { busy(false); if (!e.silent) toast(errText(e), true); throw e; } }
 const quiet = p => p.catch(() => null);
@@ -103,6 +149,8 @@ const result = st => OozCalc.student(ST(), D.data.subsOf(st.classId), st, D.data
 const entered = (sub) => { const d = D.data; const studs = d.studsOf(sub.classId).filter(s => !(s.exempt || []).includes(sub.id)); const done = studs.filter(s => XT().done(sub, s)).length; return { done, need: studs.length }; };
 /* 2.7: coursework and remarks (js/extras.js) */
 const V = () => D._v29 || (D._v29 = OozV29Init({ D, t, E, ic, api, run, toast, $, $$, dialog, render, load, ST, isAr, stageOf, confirmBox, tab, go, N: window.N, nameOf, termLabel, fileSafe, result, reloadMe, perm: { holds: (r, c) => holds(r, c), isPrincipal: () => isPrincipal(), isSys: () => isSys() } }));
+const W3 = () => D._v30 || (D._v30 = OozV30Init({ D, t, E, ic, api, run, toast, $, $$, dialog, render, load, ST, isAr, stageOf, confirmBox, tab, go, N: window.N, nameOf, termLabel, fileSafe, result, reloadMe, classSelect, isSys: () => isSys(), isPrincipal: () => isPrincipal(), reviewer: () => reviewer(), covers: c => covers(c), busy, errText, V: () => V() }));
+D.preSend = (s, c, studs) => W3().preSend(s, c, studs);
 const XT = () => D._xt || (D._xt = OozExtrasInit({ D, t, E, ic, api, run, toast, $, $$, dialog, render, load, ST, isAr, stageOf, confirmBox, errText, tab, classSelect, perm: { classWriter: c => classWriter(c), reviewer: () => reviewer(), isPrincipal: () => isPrincipal(), classBar: (c, w) => classBar(c, w), bindClassBar: (m, c) => bindClassBar(m, c) } }));
 function classProgress(c) {
   const d = D.data, subs = d.subsOf(c.id), studs = d.studsOf(c.id);
@@ -202,6 +250,8 @@ function navItems() {
   if (d && d.classes.some(c => c.classTeacherId === u.id && !isAr(c))) add('comments', 'chat', 'التعليقات', 'Comments');
   if (d && XT().items().length && XT().classesForRemarks().length) add('remarks', 'chat', 'السلوك والتعليقات', 'Behaviour & remarks');
   add('analysis', 'chart', 'تحليل النتيجة', 'Result analysis');
+  if (reviewer()) { add('risk', 'warn', 'المعرّضون للرسوب', 'Students at risk'); if ((D.me.terms || []).length > 1) add('compare', 'chart', 'مقارنة الفصول الدراسية', 'Compare terms');
+    if (W3().annualOn()) add('annual', 'rep', 'النتيجة السنوية', 'Year result'); add('resit', 'undo', 'الدور الثاني', 'Second round'); }
   if (reviewer() && V().rankOn()) add('top', 'trophy', 'الأوائل', 'Top students');
   if (reviewer()) add('print', 'print', 'الطباعة', 'Printing');
   if (isSys() || isPrincipal()) add('log', 'hist', 'سجل التعديلات', 'Change log');
@@ -220,8 +270,8 @@ function shell(title, sub, body, actions) {
   const ph = phoneItems();
   const bottom = '<nav class="bottom">' + ph.map(([k, i, a, e]) => '<button data-tab="' + k + '" class="' + (k === D.view.name || (k === 'more' && !ph.some(x => x[0] === D.view.name) && D.view.name !== 'entry') || (D.view.name === 'entry' && k === 'mine') ? 'on' : '') + '">' + ic(i) + '<span>' + t(a, e) + '</span></button>').join('') + '</nav>';
   const terms = D.me.terms || [], cur = D.data.term;
-  const top = '<header class="top">' + (D.stack.length ? '<button class="ib" data-back aria-label="' + t('رجوع', 'Back') + '">' + ic('next', 'flip') + '</button>' : '') + '<div class="tt"><h1>' + title + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' +
-    (terms.length > 1 && (reviewer() || role === 'print') ? '<select class="inp" id="termSel" aria-label="' + t('الفصل الدراسي', 'Term') + '">' + terms.map(x => '<option value="' + x.id + '"' + (cur && x.id === cur.id ? ' selected' : '') + '>' + E(termLabel(x)) + (x.current ? ' ✓' : '') + '</option>').join('') + '</select>' : '<span class="tag dk" style="min-height:32px">' + E(termLabel(cur)) + '</span>') +
+  const top = '<header class="top">' + (D.stack.length ? '<button class="ib" data-back aria-label="' + t('رجوع', 'Back') + '">' + ic('next', 'flip') + '</button>' : '') + '<div class="tt"><h1>' + title + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div><span class="tag bad" id="net" style="min-height:30px;display:none"></span>' +
+    (terms.length > 1 && (reviewer() || role === 'print') ? '<select class="inp" id="termSel" aria-label="' + t('الفصل الدراسي', 'Term') + '">' + terms.map(x => '<option value="' + x.id + '"' + (cur && x.id === cur.id ? ' selected' : '') + '>' + E(termLabel(x)) + (x.current ? ' ✓' : x.archived ? t(' (أرشيف)', ' (archive)') : '') + '</option>').join('') + '</select>' : '<span class="tag dk" style="min-height:32px">' + E(termLabel(cur)) + '</span>') +
     V().bellHtml() + '<button class="ib" data-theme-toggle aria-label="' + t('الوضع الداكن', 'Dark mode') + '">' + ic(D.cfg.theme === 'dark' ? 'sun' : 'moon') + '</button><button class="ib" data-lang aria-label="Language"><b class="en" style="font-size:13px">' + (ar() ? 'EN' : 'ع') + '</b></button>' + (actions || '') + '</header>';
   return side + '<main>' + top + '<div class="content enter">' + body + '</div></main>' + bottom;
 }
@@ -233,7 +283,7 @@ async function render(anim) {
     const out = await s(D.view.params || {});
     app.innerHTML = shell(out.title, out.sub, out.body, out.actions);
     if (!anim) $$('.enter', app).forEach(x => x.classList.remove('enter'));
-    bindShell(); if (out.bind) out.bind($('main', app));
+    bindShell(); if (out.bind) out.bind($('main', app)); paintNet();
   } catch (e) { if (!e.silent) { app.innerHTML = '<main style="flex:1"><div class="content"><div class="empty">' + ic('warn', 'l') + '<b>' + E(errText(e)) + '</b><button class="btn g" id="retry">' + t('إعادة المحاولة', 'Try again') + '</button></div></div></main>'; $('#retry').onclick = () => render(); } }
 }
 function bindShell() {
@@ -275,7 +325,7 @@ SCREENS.dash = async () => {
   d.classes.filter(c => !c.classTeacherId).forEach(c => alerts.push(t('بلا مربي فصل: ', 'No class teacher: ') + c.name));
   d.students.forEach(st => { const c = d.cm.get(st.id); if (!c || !c.text) return; warningsFor(st).filter(w => w.type !== 'empty').forEach(w => alerts.push(st.name.split(' ')[0] + ' (' + (d.cls.get(st.classId) || {}).name + '): ' + warnText(w))); });
   const code = D.me.school.code;
-  const body = '<div class="kpis">' +
+  const body = W3().riskCard() + '<div class="kpis">' +
     [[t('الطلاب', 'Students'), d.students.length, d.classes.length + ' ' + t('فصل', 'classes')], [t('المعلمون', 'Teachers'), teachers.length, late.length ? new Set(late.map(x => x.s.teacherId)).size + ' ' + t('لم يكملوا', 'not finished') : t('أكملوا الإرسال', 'all sent')],
       [t('الدرجات المُدخلة', 'Marks entered'), (need ? Math.round(done / need * 100) : 0) + '%', done + ' / ' + need], [t('فصول معتمدة', 'Approved classes'), appr, t('من ', 'of ') + d.classes.length]]
       .map(([a, b, c], i) => '<div class="c kpi"><small>' + a + '</small><b' + (i === 2 ? ' style="color:var(--goldd)"' : i === 3 ? ' style="color:var(--green)"' : '') + '>' + b + '</b><span>' + c + '</span></div>').join('') + '</div>' +
@@ -324,6 +374,7 @@ function classDialog(c) {
     $$('[data-k]', o).forEach(b => b.onclick = () => { stage = b.dataset.k; $$('[data-k]', o).forEach(x => x.classList.toggle('on', x === b)); });
     $('[data-x]', o).onclick = close;
     $('[data-ok]', o).onclick = async () => { const r = await run(() => api('saveClass', { id: c && c.id, name: $('#cn', o).value, stage, section, classTeacherId: +$('#ct', o).value || null, sort: +$('#cs', o).value })); close(); D.lastClass = r.id; await load(D.data.term.id); D.view.params = { classId: r.id }; render(); };
+    const pf = $('[data-prof]', o); if (pf) pf.onclick = () => { close(); go('profile', { studentId: s.id }); };
     const del = $('[data-del]', o); if (del) del.onclick = async () => { close(); if (!(await confirmBox(t('حذف «' + E(c.name) + '» بطلابه ومواده ودرجاته؟ لا يمكن التراجع.', 'Delete “' + E(c.name) + '” with its students, subjects and marks? This cannot be undone.'), t('حذف', 'Delete'), true))) return; await run(() => api('deleteClass', { id: c.id })); await load(D.data.term.id); D.view.params = {}; render(); };
   });
 }
@@ -337,7 +388,7 @@ function subjectDialog(c, s) {
     '<div class="f"><label for="st">' + t('المعلم', 'Teacher') + '</label><select id="st">' + teacherOptions(s && s.teacherId) + '</select></div>' +
     '<label class="check"><input type="checkbox" id="sc"' + (!s || s.counted ? ' checked' : '') + '><span>' + t('تظهر في الشهادة وتُحسب في المجموع', 'Shown on the report and counted in the total') + '</span></label>' + XT().cwHtml(c, s) +
     '<div class="f"><label for="so">' + t('الترتيب', 'Order') + '</label><input id="so" type="number" value="' + (s ? s.sort : D.data.subsOf(c.id).length + 1) + '"></div>' +
-    '<div class="acts">' + (s ? '<button class="btn d" data-del>' + ic('trash', 's') + t('حذف', 'Delete') + '</button>' : '') + '<span class="grow"></span><button class="btn g" data-x>' + t('إلغاء', 'Cancel') + '</button><button class="btn" data-ok>' + t('حفظ', 'Save') + '</button></div>', (o, close) => {
+    '<div class="acts">' + (s ? '<button class="btn d" data-del>' + ic('trash', 's') + t('حذف', 'Delete') + '</button><button class="btn g" data-prof>' + ic('user', 's') + t('ملف الطالب', 'Student file') + '</button>' : '') + '<span class="grow"></span><button class="btn g" data-x>' + t('إلغاء', 'Cancel') + '</button><button class="btn" data-ok>' + t('حفظ', 'Save') + '</button></div>', (o, close) => {
     $('[data-x]', o).onclick = close;
     const kd = () => { $$('[data-kind]', o).forEach(x => x.classList.toggle('on', x.dataset.kind === kind)); $('#mx', o).hidden = kind === 'grade'; $('#gnote', o).hidden = kind !== 'grade'; $('#cwbox', o).hidden = kind === 'grade'; };
     const cwb = XT().cwBind(o, c);
@@ -412,7 +463,7 @@ SCREENS.students = async p => {
       '<div class="row"><button class="btn sm" id="impgo"' + (imp.errors.length || !imp.ok.length ? ' disabled' : '') + '>' + ic('check', 's') + t('إضافة ', 'Add ') + imp.ok.length + t(' طالباً', ' students') + '</button><button class="btn g sm" id="impx">' + t('إلغاء', 'Cancel') + '</button></div></div></div>' : '') +
     (d.students && d.students.length ? '<div class="col" style="gap:8px;margin-top:auto;padding-top:14px;border-top:1px solid rgba(127,127,127,.25)"><b>' + t('حذف جماعي', 'Bulk delete') + '</b><span class="mu" style="font-size:13px;line-height:1.6">' + t('مثلاً في بداية عام دراسي جديد. خذ نسخة احتياطية أولاً.', 'For example at the start of a new school year. Take a backup first.') + '</span><button class="btn d sm" id="delall" style="align-self:flex-start">' + ic('trash', 's') + t('حذف جميع الطلاب', 'Delete all students') + ' (' + d.students.length + ')</button></div>' : '') + '</section>' +
     '<section class="c pad main col">' + (c ? '<div class="row"><h2 class="grow en" style="font-size:20px">' + E(c.name) + ' <span class="mu" style="font-size:14px;font-family:A,S">· ' + list.length + ' ' + t('طالباً', 'students') + '</span></h2>' + classSelect('cls', c.id) + (list.length ? '<button class="btn d" id="delcls">' + ic('trash', 's') + t('حذف طلاب الفصل', 'Delete class students') + '</button>' : '') + '<button class="btn" id="adds">' + ic('plus', 's') + t('إضافة طالب', 'Add student') + '</button></div>' +
-      (list.length ? '<div class="tw"><table><thead><tr><th>#</th><th>' + t('الاسم الكامل (كما في الشهادة)', 'Full name (as on the report)') + '</th><th>' + t('رقم الطالب', 'Number') + '</th><th>' + t('الإعفاء', 'Exempt') + '</th><th></th></tr></thead><tbody>' +
+      (list.length ? '<div class="tw"><table><thead><tr><th>#</th><th>' + t('الاسم الكامل (كما في الشهادة)', 'Full name (as on the report)') + '</th><th>' + t('رقم الطالب', 'Number') + '</th><th>' + t('واتساب ولي الأمر', 'Parent’s WhatsApp') + '</th><th>' + t('الإعفاء', 'Exempt') + '</th><th></th></tr></thead><tbody>' +
         list.map((s, i) => '<tr><td class="en mu">' + (i + 1) + '</td><td class="en"><b>' + E(s.name) + '</b></td><td class="en mu">' + E(s.number || '') + '</td><td>' + ((s.exempt || []).map(id => '<span class="tag en">' + E(subsN.get(id) || '') + '</span>').join(' ') || '<span class="mu">—</span>') + '</td><td><button class="ib sm" data-st="' + s.id + '" aria-label="' + t('تعديل', 'Edit') + '">' + ic('edit', 's') + '</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="empty">' + t('لا يوجد طلاب في هذا الفصل', 'No students in this class') + '</div>') +
       '<p class="mu" style="margin:0;font-size:13px">' + t('الطالب المعفى من مادة لا تظهر له في الشهادة، ويُحسب مجموعه من باقي المواد.', 'An exempt subject is left off that student’s report and total.') + '</p>' : noClasses()) + '</section></div>';
   return { title: t('الطلاب', 'Students'), sub: t('إدخال يدوي أو استيراد من نموذج Excel', 'Add by hand or import from the Excel template'), body, bind(m) {
@@ -446,20 +497,20 @@ function studentDialog(c, s) {
   const subs = D.data.subsOf(c.id);
   dialog('<h2>' + (s ? t('تعديل الطالب', 'Edit student') : t('طالب جديد · ', 'New student · ') + E(c.name)) + '</h2>' +
     '<div class="f"><label for="sn">' + t('الاسم الكامل (كما في الشهادة)', 'Full name (as on the report)') + '</label><input id="sn" dir="ltr" maxlength="120" value="' + E(s ? s.name : '') + '"></div>' +
-    '<div class="grid2"><div class="f"><label for="sr">' + t('رقم الطالب', 'Student number') + '</label><input id="sr" dir="ltr" maxlength="30" value="' + E(s ? s.number : '') + '"></div><div class="f"><label for="sc">' + t('الفصل', 'Class') + '</label>' + classSelect('sc', c.id).replace('class="inp"', '') + '</div></div>' +
+    '<div class="grid2"><div class="f"><label for="sph">' + t('واتساب ولي الأمر (مع رمز الدولة)', 'Parent’s WhatsApp (with country code)') + '</label><input id="sph" dir="ltr" inputmode="tel" maxlength="20" placeholder="+201…" value="' + E(s ? s.phone || '' : '') + '"></div><div class="f"><label for="sr">' + t('رقم الطالب', 'Student number') + '</label><input id="sr" dir="ltr" maxlength="30" value="' + E(s ? s.number : '') + '"></div><div class="f"><label for="sc">' + t('الفصل', 'Class') + '</label>' + classSelect('sc', c.id).replace('class="inp"', '') + '</div></div>' +
     (subs.length ? '<div class="f"><span class="lb">' + t('معفى من (لا تظهر في شهادته)', 'Exempt from (left off the report)') + '</span><div class="chips">' + subs.map(x => '<label class="chip" style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-ex="' + x.id + '"' + (s && (s.exempt || []).includes(x.id) ? ' checked' : '') + ' style="accent-color:#B97A1C">' + E(x.name) + '</label>').join('') + '</div></div>' : '') +
     '<div class="acts">' + (s ? '<button class="btn d" data-del>' + ic('trash', 's') + t('حذف', 'Delete') + '</button>' : '') + '<span class="grow"></span><button class="btn g" data-x>' + t('إلغاء', 'Cancel') + '</button><button class="btn" data-ok>' + t('حفظ', 'Save') + '</button></div>', (o, close) => {
     $('[data-x]', o).onclick = close;
     $('[data-ok]', o).onclick = async () => { const cid = +$('#sc', o).value; const ex = cid === c.id ? $$('[data-ex]', o).filter(x => x.checked).map(x => +x.dataset.ex) : [];
-      await run(() => api('saveStudent', { id: s && s.id, classId: cid, name: $('#sn', o).value, number: $('#sr', o).value, exempt: ex, sort: s ? s.sort : 0 })); close(); await load(D.data.term.id); render(); };
+      await run(() => api('saveStudent', { id: s && s.id, classId: cid, name: $('#sn', o).value, number: $('#sr', o).value, phone: $('#sph', o).value, exempt: ex, sort: s ? s.sort : 0 })); close(); await load(D.data.term.id); render(); };
     const del = $('[data-del]', o); if (del) del.onclick = async () => { close(); if (!(await confirmBox(t('حذف ', 'Delete ') + E(s.name) + t(' ودرجاته؟', ' and their marks?'), t('حذف', 'Delete'), true))) return; await run(() => api('deleteStudent', { id: s.id })); await load(D.data.term.id); render(); };
   });
 }
-const HEAD = ['Full name', 'Class', 'Student number', 'Exempt subjects (comma separated)'];
+const HEAD = ['Full name', 'Class', 'Student number', 'Exempt subjects (comma separated)', 'Parent WhatsApp (with country code)'];
 async function template() {
   const X = window.XLSX, wb = X.utils.book_new(), d = D.data;
-  const ex = d.classes[0] ? [['Ahmed Mazin Esameldin', d.classes[0].name, '7-01', '']] : [['Ahmed Mazin Esameldin', 'Grade 7', '7-01', '']];
-  const ws = X.utils.aoa_to_sheet([HEAD, ...ex]); ws['!cols'] = [{ wch: 38 }, { wch: 18 }, { wch: 16 }, { wch: 36 }];
+  const ex = d.classes[0] ? [['Ahmed Mazin Esameldin', d.classes[0].name, '7-01', '', '+201000000000']] : [['Ahmed Mazin Esameldin', 'Grade 7', '7-01', '', '+201000000000']];
+  const ws = X.utils.aoa_to_sheet([HEAD, ...ex]); ws['!cols'] = [{ wch: 38 }, { wch: 18 }, { wch: 16 }, { wch: 36 }, { wch: 26 }];
   X.utils.book_append_sheet(wb, ws, 'Students');
   const ref = [['Class', 'Stage', 'Subjects (for the exempt column)'], ...d.classes.map(c => [c.name, stageOf(c), d.subsOf(c.id).map(s => s.name).join(', ')])];
   const ws2 = X.utils.aoa_to_sheet(ref); ws2['!cols'] = [{ wch: 18 }, { wch: 18 }, { wch: 60 }]; X.utils.book_append_sheet(wb, ws2, 'Classes');
@@ -485,7 +536,7 @@ async function importFile() {
     const c = byName.get(cn.toLowerCase()); if (!c) return errors.push({ row, msg: t('الفصل «' + cn + '» غير موجود', 'Class “' + cn + '” not found') });
     const subs = d.subsOf(c.id); const bad = ex.find(x => !subs.some(s => s.name.toLowerCase() === x.toLowerCase())); if (bad) return errors.push({ row, msg: t('المادة «' + bad + '» ليست في ', 'Subject “' + bad + '” is not in ') + c.name });
     const key = c.id + '|' + name.toLowerCase(); if (seen.has(key)) return errors.push({ row, msg: t('الاسم مكرر: ', 'Duplicate name: ') + name });
-    seen.add(key); ok.push({ row, name, className: c.name, number: num, exempt: ex });
+    seen.add(key); ok.push({ row, name, className: c.name, number: num, exempt: ex, phone: String(r[4] || '').trim() });
   });
   D.imp = { ok, errors }; if (!ok.length && !errors.length) toast(t('الملف لا يحتوي طلاباً', 'The file has no students'), true); render();
 }
@@ -659,10 +710,11 @@ SCREENS.print = async p => {
       return '<div class="c pad row"' + (ok.length ? '' : ' style="opacity:.65"') + '><div style="width:48px;height:48px;border-radius:14px;background:' + (ok.length ? 'var(--side)' : 'var(--soft)') + ';color:' + (ok.length ? '#F5C451' : 'var(--mute)') + ';display:flex;align-items:center;justify-content:center">' + ic(ok.length ? 'rep' : 'lock', 'l') + '</div>' +
         '<div class="grow" style="min-width:180px"><b class="en" style="font-size:17px">' + E(c.name) + '</b><br><span class="mu" style="font-size:13px">' + stageOf(c) + ' · ' + ok.length + ' / ' + studs.length + ' ' + t('شهادة معتمدة', 'approved') + (all ? ' · ' + t('الفصل كامل', 'whole class') : '') + '</span></div>' +
         '<button class="btn g" data-sheet="' + c.id + '" title="' + t('الكشف التجميعي', 'Spreadsheet') + '">' + ic('list', 's') + t('الكشف', 'Spreadsheet') + '</button>' +
-        (ok.length ? '<button class="btn g" data-pick="' + c.id + '">' + ic('list', 's') + t('اختيار طالب', 'One student') + '</button><button class="btn" data-pdf="' + c.id + '">' + ic('pdf', 's') + t('PDF الفصل (' + ok.length + ')', 'Class PDF (' + ok.length + ')') + '</button>' : '<span class="tag">' + t('بانتظار الاعتماد', 'Awaiting approval') + '</span>') + '</div>' +
+        W3().printButtons(c, ok) + (ok.length ? '<button class="btn g" data-pick="' + c.id + '">' + ic('list', 's') + t('اختيار طالب', 'One student') + '</button><button class="btn" data-pdf="' + c.id + '">' + ic('pdf', 's') + t('PDF الفصل (' + ok.length + ')', 'Class PDF (' + ok.length + ')') + '</button>' : '<span class="tag">' + t('بانتظار الاعتماد', 'Awaiting approval') + '</span>') + '</div>' +
         (open && open.id === c.id ? '<section class="c pad"><div class="chips">' + ok.map(s => '<button class="chip en" data-one="' + s.id + '">' + ic('pdf', 's') + ' ' + E(s.name) + '</button>').join('') + '</div></section>' : ''); }).join('') : noClasses());
   return { title: t('الطباعة', 'Printing'), sub: t('PDF لكل طالب أو ملف واحد للفصل', 'A PDF per student, or one file for the class'), body, bind(m) {
     $$('[data-pdf]', m).forEach(b => b.onclick = () => { const c = d.cls.get(+b.dataset.pdf); printClass(c, d.studsOf(c.id).filter(approved)); });
+    W3().printBind(m, approved);
     $$('[data-sheet]', m).forEach(b => b.onclick = () => printSheets([d.cls.get(+b.dataset.sheet)]));
     const sa = $('#shall', m); if (sa) sa.onclick = () => printSheets(d.classes.slice());
     XT().sheetBind(m, () => render());
@@ -688,7 +740,7 @@ SCREENS.settings = async () => {
     '<section class="c pad col"><h2>' + t('قواعد الحساب', 'Calculation rules') + '</h2><b style="font-size:14px">' + t('متى تُعتبر المادة راسبة (باللون الأحمر)؟', 'When is a subject failed (shown red)?') + '</b>' + radio('fail', [['band', 'تحت ' + (bands[bands.length - 2] || { from: 40 }).from + '% (أقل تقدير في السلم)', 'Below ' + (bands[bands.length - 2] || { from: 40 }).from + '% (lowest grade)'], ['min', 'تحت الحد الأدنى للمادة (Min. Marks)', 'Below the subject’s Min. Marks']], st.failRule) +
     '<b style="font-size:14px">' + t('الكسور قبل تحديد التقدير', 'Rounding before grading') + '</b>' + radio('round', [['none', 'بدون تقريب (89.6% = A)', 'No rounding (89.6% = A)'], ['one', 'تقريب لرقم عشري واحد', 'One decimal'], ['whole', 'لأقرب رقم صحيح (89.6% = 90% = A*)', 'Whole number (89.6% = 90% = A*)']], st.rounding) +
     '<b style="font-size:14px">' + t('الغائب (Abs) — تظهر Abs مكان الدرجة في الشهادة', 'Absent (Abs) — the report shows Abs in place of the mark') + '</b>' + radio('abs', [['zero', 'تُحسب درجته صفراً في المجموع', 'Counts as zero in the total'], ['exclude', 'لا تُحسب المادة في مجموعه', 'Subject left out of the total']], st.absRule) + '</section>' +
-    XT().settingsHtml(st) + V().settingsHtml(st) +
+    XT().settingsHtml(st) + V().settingsHtml(st) + W3().settingsHtml(st) +
     '<section class="c pad col"><h2>' + t('التعليقات', 'Comments') + '</h2><label class="check"><input type="checkbox" id="chk"' + (st.checkComments ? ' checked' : '') + '><span>' + t('تنبيه إذا تعارض التعليق مع الدرجات أو ذكر اسم طالب آخر', 'Warn when a comment contradicts the marks or names another student') + '</span></label><label class="check"><input type="checkbox" id="dup"' + (st.checkDuplicates ? ' checked' : '') + '><span>' + t('تنبيه إذا تكرر نفس التعليق لأكثر من طالب', 'Warn when the same comment is used twice') + '</span></label>' +
     '<div class="f"><label for="bank">' + t('بنك التعليقات (جملة في كل سطر)', 'Comment bank (one sentence per line)') + '</label><textarea id="bank" dir="ltr" rows="7">' + E(st.commentBank.join('\n')) + '</textarea></div></section>' +
     V().backupHtml() + '<section class="c pad col"><h2>' + t('بيانات المدرسة لبرامج Ooz', 'School data for the Ooz programs') + '</h2><span class="mu" style="font-size:13px;line-height:1.7">' + t('ملف واحد ينقل الفصول والمواد والمعلمين والطلاب (والنتائج) بين Ooz Marks و Timetable Studio و School Manager. الاستيراد يضيف ويحدّث فقط.', 'One file moves classes, subjects, teachers and students (and results) between Ooz Marks, Timetable Studio and School Manager. Importing only adds and updates.') + '</span><div class="row"><button class="btn" id="suiteOut">' + ic('down', 's') + t('تصدير بيانات المدرسة', 'Export school data') + '</button><button class="btn g" id="suiteIn">' + ic('up', 's') + t('استيراد بيانات المدرسة', 'Import school data') + '</button></div></section>' +
@@ -697,7 +749,7 @@ SCREENS.settings = async () => {
     '<div class="col" style="gap:6px;padding:10px 12px;border-radius:12px;background:#211F1C"><span style="color:#D9CFC2;font-size:13px">' + t('رابط الدخول من المتصفح (آيفون، ماك، أي جهاز بلا تطبيق):', 'Sign-in link for a browser (iPhone, Mac, any device without the app):') + '</span>' +
     '<div class="row"><b class="en ltr grow" style="color:#F5C451;font-size:13px;word-break:break-all">' + E(webLink(me.school.code)) + '</b><button class="btn g" id="wlink" style="min-height:36px">' + ic('copy', 's') + t('نسخ', 'Copy') + '</button></div></div>' +
     '<div class="row"><input class="inp en ltr grow" id="lk" placeholder="20271231-XXXXXXXXXX" style="background:#211F1C;color:#FBEEE2;border-color:#3D3A35"><button class="btn" id="act">' + ic('key', 's') + t('تفعيل', 'Activate') + '</button></div></section>' +
-    '<section class="c pad col"><h2>' + t('حسابي', 'My account') + '</h2><span>' + E(me.user.name) + ' · <span class="en">' + E(me.user.username) + '</span></span><div class="row"><button class="btn g" id="pw">' + ic('key', 's') + t('تغيير كلمة المرور', 'Change password') + '</button><button class="btn g" id="log">' + ic('list', 's') + t('سجل التعديلات', 'Change log') + '</button><button class="btn d" id="out">' + ic('out', 's') + t('خروج', 'Sign out') + '</button></div><span class="mu" style="font-size:12px">Ooz Marks ' + VERSION + ' · ' + t('تصميم م. أسامة أبو الحسن', 'Designed by Eng. Osama Abu Elhassan') + '</span></section>' +
+    '<section class="c pad col"><h2>' + t('حسابي', 'My account') + '</h2><span>' + E(me.user.name) + ' · <span class="en">' + E(me.user.username) + '</span></span><div class="row"><button class="btn g" id="pw">' + ic('key', 's') + t('تغيير كلمة المرور', 'Change password') + '</button><button class="btn g" id="log">' + ic('list', 's') + t('سجل التعديلات', 'Change log') + '</button><button class="btn d" id="out">' + ic('out', 's') + t('خروج', 'Sign out') + '</button></div><span class="mu" style="font-size:12px">Ooz Marks ' + VERSION + ' · ' + t('تصميم م. أسامة أبو الحسن', 'Designed by Eng. Osama Abu Elhassan') + '</span></section>' + W3().twofaHtml() +
     '</div><div class="sticky"><button class="btn" id="saveall" style="width:100%">' + ic('check') + t('حفظ الإعدادات', 'Save settings') + '</button></div>';
   return { title: t('الإعدادات', 'Settings'), sub: t('هوية الشهادة وسلم التقديرات وقواعد الحساب', 'Report identity, grading scale and rules'), body, bind(m) {
     let logo = null;
@@ -708,7 +760,7 @@ SCREENS.settings = async () => {
       const bands = $$('[data-bg]', m).map((x, i) => ({ g: x.value.trim(), from: +($('[data-bf="' + i + '"]', m).value || 0), label: $('[data-bl="' + i + '"]', m).value.trim() }));
       const s = { schoolName: $('#sn', m).value, curriculum: $('#cu', m).value, footer: $('#ft', m).value, watermark: $('#wm', m).checked, departments: { kg: $('#dp-kg', m).value, primary: $('#dp-primary', m).value, lower: $('#dp-lower', m).value, secondary: $('#dp-secondary', m).value },
         bands, failRule: ($('input[name=fail]:checked', m) || {}).value, rounding: ($('input[name=round]:checked', m) || {}).value, absRule: ($('input[name=abs]:checked', m) || {}).value,
-        ...XT().settingsRead(m), ...V().settingsRead(m), checkComments: $('#chk', m).checked, checkDuplicates: $('#dup', m).checked, commentBank: $('#bank', m).value.split('\n').map(x => x.trim()).filter(Boolean),
+        ...XT().settingsRead(m), ...V().settingsRead(m), ...W3().settingsRead(m), checkComments: $('#chk', m).checked, checkDuplicates: $('#dup', m).checked, commentBank: $('#bank', m).value.split('\n').map(x => x.trim()).filter(Boolean),
         ar: { lines: [$('#al1', m).value, $('#al2', m).value], basmala: $('#abs', m).checked, color: $('#acol', m).value, stages: { kg: $('#ast-kg', m).value, primary: $('#ast-primary', m).value, lower: $('#ast-lower', m).value, secondary: $('#ast-secondary', m).value },
           bands: $$('[data-abl]', m).map((x, i) => ({ label: x.value.trim(), from: +($('[data-abf="' + i + '"]', m).value || 0) })).filter(x => x.label), signs: $('#asg', m).value.split('،').concat([]).join(',').split(',').map(x => x.trim()).filter(Boolean) } };
       await run(() => api('saveSettings', logo == null ? { settings: s } : { settings: s, logo }), t('تم الحفظ', 'Saved')); await reloadMe(); render();
@@ -720,7 +772,7 @@ SCREENS.settings = async () => {
     const wl = $('#wlink', m); if (wl) wl.onclick = async () => { const ok = await N.copy(webLink(D.me.school.code)); toast(ok === false ? webLink(D.me.school.code) : t('تم نسخ الرابط', 'Link copied')); };
     $('#act', m).onclick = async () => { const k = $('#lk', m).value.trim(); if (!k) return; await run(() => api('activate', { key: k }), t('تم التفعيل. شكراً لك', 'Activated. Thank you')); await reloadMe(); render(); };
     $('#pw', m).onclick = () => showPassword(false); $('#out', m).onclick = logout; $('#log', m).onclick = () => tab('log');
-    V().settingsBind(m); V().bindBackup(m, () => excelSheets(D.data.classes.slice()));
+    V().settingsBind(m); V().bindBackup(m, () => excelSheets(D.data.classes.slice())); W3().settingsBind(m); W3().twofaBind(m);
   } };
 };
 /* The Arabic section's report: header lines, stage names, grade words, signatures. */
@@ -755,6 +807,12 @@ function toPng(dataURL, max) {
 SCREENS.suite = async p => (SCREENS._su = SCREENS._su || OozSuiteInit({ D, t, E, ic, api, render, $, $$, run, toast, N: window.N, go, dialog, confirmBox, load, tab, VERSION, schoolName: () => ST().schoolName || D.me.school.name }))(p);
 SCREENS.log = async p => V().auditScreen(p);
 SCREENS.top = async () => V().topScreen();
+SCREENS.annual = async p => W3().annualScreen(p);
+SCREENS.resit = async p => W3().resitScreen(p);
+SCREENS.promote = async p => W3().promoteScreen(p);
+SCREENS.risk = async () => W3().riskScreen();
+SCREENS.compare = async p => W3().compareScreen(p);
+SCREENS.profile = async p => W3().profileScreen(p);
 SCREENS.analysis = async p => (SCREENS._an = SCREENS._an || OozAnalysisInit({ D, t, E, ic, ST, api, render, $, $$, run, toast, N: window.N, stageOf, termLabel, nameOf, fileSafe }))(p);
 SCREENS.mine = async () => {
   const d = D.data, me = D.me.user.id, mine = d.subjects.filter(s => s.teacherId === me), cts = d.classes.filter(c => c.classTeacherId === me && !isAr(c));
@@ -812,7 +870,7 @@ SCREENS.entry = async p => {
     const queue = id => { const v = local(id); if (word) { pending.set(id, { studentId: id, grade: v.raw, abs: v.abs }); clearTimeout(timer); timer = setTimeout(flush, 400); return; } const num = v.raw === '' ? '' : Number(v.raw.replace(',', '.')); if (v.raw !== '' && (!isFinite(num) || num < 0 || num > s.max)) return; pending.set(id, { studentId: id, value: num, abs: v.abs }); clearTimeout(timer); timer = setTimeout(flush, 700); };
     $$('[data-mark]', m).forEach(inp => { inp.oninput = inp.onchange = () => { paint(); queue(+inp.dataset.mark); }; inp.onkeydown = e => { if (e.key === 'Enter') { const all = $$('[data-mark]:not([disabled])', m), i = all.indexOf(inp); if (all[i + 1]) all[i + 1].focus(); else inp.blur(); } }; });
     $$('[data-abs]', m).forEach(b => b.onclick = () => { const id = +b.dataset.abs, on = !b.classList.contains('on'); b.classList.toggle('on', on); const inp = $('[data-mark="' + id + '"]', m); inp.disabled = on; if (on) inp.value = ''; paint(); queue(id); });
-    const sb = $('#send', m); if (sb) sb.onclick = async () => { clearTimeout(timer); await run(() => flush()); if (!(await confirmBox(t('إرسال درجات ' + E(s.name) + ' · ' + E(c.name) + ' إلى ', 'Send ' + E(s.name) + ' · ' + E(c.name) + ' to ') + nextUp(c) + t('؟ بعدها لا يمكنك التعديل إلا إذا أُعيدت إليك.', '? You cannot edit afterwards unless it comes back to you.'), t('إرسال', 'Send')))) return;
+    const sb = $('#send', m); if (sb) sb.onclick = async () => { clearTimeout(timer); await run(() => flush()); if (!(await W3().preSend(s, c, studs))) return; if (!(await confirmBox(t('إرسال درجات ' + E(s.name) + ' · ' + E(c.name) + ' إلى ', 'Send ' + E(s.name) + ' · ' + E(c.name) + ' to ') + nextUp(c) + t('؟ بعدها لا يمكنك التعديل إلا إذا أُعيدت إليك.', '? You cannot edit afterwards unless it comes back to you.'), t('إرسال', 'Send')))) return;
       await run(() => api('submitMarks', { termId: d.term.id, subjectId: s.id }), t('تم الإرسال', 'Sent')); await load(d.term.id); render(); };
     D.leaving = () => { clearTimeout(timer); return flush(); };
     paint();
@@ -854,10 +912,12 @@ SCREENS.comments = async p => {
 };
 SCREENS.account = async () => {
   const me = D.me;
-  const body = '<section class="c pad col"><div class="row"><div style="width:54px;height:54px;border-radius:50%;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--goldd)">' + ic('user', 'l') + '</div><div class="grow"><b style="font-size:17px">' + E(me.user.name) + '</b><br><span class="mu en">' + E(me.user.username) + ' · ' + E(me.school.name) + '</span></div></div>' +
+  let body = '<section class="c pad col"><div class="row"><div style="width:54px;height:54px;border-radius:50%;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--goldd)">' + ic('user', 'l') + '</div><div class="grow"><b style="font-size:17px">' + E(me.user.name) + '</b><br><span class="mu en">' + E(me.user.username) + ' · ' + E(me.school.name) + '</span></div></div>' +
     '<button class="btn g" id="pw">' + ic('key', 's') + t('تغيير كلمة المرور', 'Change password') + '</button><button class="btn g" id="th">' + ic(D.cfg.theme === 'dark' ? 'sun' : 'moon', 's') + (D.cfg.theme === 'dark' ? t('الوضع الفاتح', 'Light mode') : t('الوضع الداكن', 'Dark mode')) + '</button><button class="btn g" id="lg">' + ic('globe', 's') + (ar() ? 'English' : 'العربية') + '</button><button class="btn d" id="out">' + ic('out', 's') + t('خروج', 'Sign out') + '</button></section>' +
     '<div class="row" style="justify-content:center;flex-direction:column;gap:4px;color:var(--mute);font-size:12px;text-align:center">' + LOGO(56) + '<span>Ooz Marks ' + VERSION + '</span><span>' + t('تصميم م. أسامة أبو الحسن', 'Designed by Eng. Osama Abu Elhassan') + '</span></div>';
+  body += W3().twofaHtml();
   return { title: t('حسابي', 'My account'), body, bind(m) {
+    W3().twofaBind(m);
     $('#pw', m).onclick = () => showPassword(false); $('#out', m).onclick = logout;
     $('#th', m).onclick = () => { D.cfg.theme = D.cfg.theme === 'dark' ? 'light' : 'dark'; save(); applyLook(); render(); };
     $('#lg', m).onclick = () => { D.cfg.lang = ar() ? 'en' : 'ar'; save(); applyLook(); render(); };
@@ -892,7 +952,9 @@ function showAuth(which) {
       : '<p class="mu" style="margin:0;font-size:13px;line-height:1.7">' + t('أنشئ حساب مدرستك كمدير. تجربة كاملة 30 يوماً، ثم للعرض فقط حتى الترخيص.', 'Create your school as its principal. Full 30-day trial, then view only until licensed.') + '</p><div class="f"><label for="rn">' + t('اسم المدرسة', 'School name') + '</label><input id="rn" dir="ltr" placeholder="Ooz International School"></div><div class="f"><label for="ra">' + t('اسمك', 'Your name') + '</label><input id="ra"></div><div class="f"><label for="ru">' + t('اسم الدخول', 'Username') + '</label><input id="ru" dir="ltr" autocapitalize="off" placeholder="admin"></div><div class="f"><label for="rp">' + t('كلمة المرور (8 أحرف على الأقل)', 'Password (8+ characters)') + '</label><input id="rp" type="password" autocomplete="new-password"></div><button class="btn" id="reg" style="min-height:52px;font-size:16px">' + t('إنشاء المدرسة وبدء التجربة', 'Create school and start the trial') + '</button>') + '</div>');
   $$('[data-tabx]').forEach(b => b.onclick = () => showAuth(b.dataset.tabx));
   if (L) { const go = async () => { const code = $('#sc').value.trim().toUpperCase(), user = $('#su').value.trim().toLowerCase();
-      const r = await run(() => api('login', { code, username: user, password: $('#sp').value })); D.cfg.token = r.token; D.cfg.code = code; D.cfg.user = user; save(); start(); };
+      let r = await run(() => api('login', { code, username: user, password: $('#sp').value }));
+      if (r.twofa) { const c6 = await W3().codeAsk(t('أرسلنا رمز الدخول إلى ', 'We sent a sign-in code to ') + r.email); if (!c6) return; r = await run(() => api('login2', { ticket: r.ticket, code: c6 })); }
+      D.cfg.token = r.token; D.cfg.code = code; D.cfg.user = user; save(); start(); };
     $('#go').onclick = go; $('#sp').onkeydown = e => { if (e.key === 'Enter') go(); }; }
   else $('#reg').onclick = async () => { const r = await run(() => api('register', { schoolName: $('#rn').value, adminName: $('#ra').value, username: $('#ru').value, password: $('#rp').value }));
     D.cfg.token = r.token; D.cfg.code = r.schoolCode; D.cfg.user = $('#ru').value.trim().toLowerCase(); save(); await start();

@@ -66,7 +66,7 @@ root.OozV29Init = function (X) {
   /* ---------- the change log ---------- */
   const ACT = { mark: ['تعديل درجة', 'Mark'], comment: ['تعليق', 'Comment'], remark: ['سلوك وملاحظات', 'Remark'], submit: ['إرسال', 'Sent'], review: ['مراجعة', 'Review'], approve: ['اعتماد', 'Approved'],
     unapprove: ['إلغاء اعتماد', 'Approval removed'], settings: ['الإعدادات', 'Settings'], backup: ['نسخة احتياطية', 'Backup'], restore: ['استعادة نسخة', 'Restore'], importStudents: ['استيراد طلاب', 'Students imported'],
-    deleteClass: ['حذف فصل', 'Class deleted'], deleteSubject: ['حذف مادة', 'Subject deleted'], deleteStudent: ['حذف طالب', 'Student deleted'], deleteStudents: ['حذف طلاب', 'Students deleted'], suiteImport: ['استيراد ملف المدرسة', 'School file imported'], suiteUndo: ['تراجع عن استيراد', 'Import undone'] };
+    deleteClass: ['حذف فصل', 'Class deleted'], deleteSubject: ['حذف مادة', 'Subject deleted'], deleteStudent: ['حذف طالب', 'Student deleted'], deleteStudents: ['حذف طلاب', 'Students deleted'], suiteImport: ['استيراد ملف المدرسة', 'School file imported'], suiteUndo: ['تراجع عن استيراد', 'Import undone'], promote: ['عام دراسي جديد', 'New school year'], resit: ['درجة دور ثانٍ', 'Second-round mark'], twofa: ['رمز الدخول بالبريد', 'E-mail sign-in code'] };
   const STATE = { director: ['المدير الأكاديمي', 'academic director'], principal: ['المدير', 'principal'], returned: ['أُعيدت', 'returned'] };
   const val = v => v == null || v === '' ? '<span class="mu">' + t('فارغ', 'empty') + '</span>' : '<b class="en">' + E(v) + '</b>';
   function line(x) {
@@ -215,6 +215,6 @@ root.OozV29Init = function (X) {
   function settingsBind(m) { const c = $('#rkon', m); if (c) c.onchange = () => { $('#rkmore', m).hidden = !c.checked; }; }
   const settingsRead = m => ({ qr: $('#qron', m).checked, rank: { on: $('#rkon', m).checked, report: $('#rkrep', m).checked, top: +$('#rktop', m).value || 10 } });
 
-  return { notices, bellHtml, bindBell, auditScreen, backupHtml, bindBackup, addQr, addRanks, topScreen, settingsHtml, settingsBind, settingsRead, rankOn: () => RK().on, ranks };
+  return { saveBackup, notices, bellHtml, bindBell, auditScreen, backupHtml, bindBackup, addQr, addRanks, topScreen, settingsHtml, settingsBind, settingsRead, rankOn: () => RK().on, ranks };
 };
 })(this);
