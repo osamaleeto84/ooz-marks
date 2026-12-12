@@ -24,6 +24,9 @@ const DEFAULTS = {
   cwAbs: 'zero',
   // version 2.9: a QR code on each report card (checked on a public page); ranking of students, switched by the principal
   qr: true, rank: { on: true, report: false, top: 10 },
+  // version 3.0: the year's result from its terms (optional, weights set by the administrator); the second round's
+  // mark (capped at the pass mark, or as it is); students at risk (failing this many subjects); the parents' message
+  annual: { on: false, weights: {} }, resitCap: 'min', risk: 2, waText: '',
   // version 2.7: remarks per student (behaviour…), switched on by the principal; shown on the spreadsheet and/or the report
   remarks: [
     { id: 'beh', name: 'السلوك', nameEn: 'Behaviour', on: false, phrases: ['ممتاز', 'جيد جداً', 'جيد', 'يحتاج إلى متابعة'], phrasesEn: ['Excellent', 'Very good', 'Good', 'Needs follow-up'], note: true, sheet: true, result: true },
@@ -61,9 +64,10 @@ function settingsOf(s) {
   if (!st.ar.lines[1]) st.ar.lines = [st.ar.lines[0], (st.schoolName || s.name) + ' – القسم العربي'];
   if (!st.schoolName) st.schoolName = s.name;
   if (!Array.isArray(st.remarks)) st.remarks = DEFAULTS.remarks;
+  st.annual = Object.assign({ on: false, weights: {} }, (s.settings || {}).annual || {});
   return st;
 }
-const userOut = u => ({ id: u.id, username: u.username, name: u.name, role: u.role, active: u.active, mustChange: u.must_change, scope: scopeOf(u) });
+const userOut = u => ({ id: u.id, username: u.username, name: u.name, role: u.role, active: u.active, mustChange: u.must_change, scope: scopeOf(u), email: u.email || '', twofa: !!u.twofa });
 /* 2.8 — who does what. The role is teacher, admin (the system administrator: setup and accounts) or print. Any account
    may also be the principal (sees everything, the final approval: certificates print after it) and/or an academic
    director (stage director) of a section and some of its stages: sees those classes, corrects or returns what the
@@ -104,7 +108,7 @@ async function termOf(ctx, id) {
   if (!t) throw new Fail(404, 'term');
   return t;
 }
-const termOut = t => t && ({ id: t.id, name: t.name, year: t.year, titleAr: t.title_ar || '', current: t.is_current, locked: t.locked });
+const termOut = t => t && ({ id: t.id, name: t.name, year: t.year, titleAr: t.title_ar || '', current: t.is_current, locked: t.locked, archived: !!t.archived });
 function cleanSettings(b, old) {
   const s = Object.assign({}, old);
   for (const k of ['schoolName', 'curriculum', 'footer']) if (b[k] != null) s[k] = str(b[k], 200);
@@ -125,6 +129,13 @@ function cleanSettings(b, old) {
   if (b.qr != null) s.qr = !!b.qr;
   if (b.rank && typeof b.rank === 'object') s.rank = { on: !!b.rank.on, report: !!b.rank.on && !!b.rank.report, top: Math.max(3, Math.min(50, int(b.rank.top) || 10)) };
   if (b.checkDuplicates != null) s.checkDuplicates = !!b.checkDuplicates;
+  if (b.annual && typeof b.annual === 'object') {
+    const w = {}; for (const [k, v] of Object.entries(b.annual.weights || {}).slice(0, 40)) { const id = int(k), n = Number(v); if (id > 0 && n >= 0 && n <= 100) w[id] = Math.round(n * 100) / 100; }
+    s.annual = { on: !!b.annual.on, weights: w };
+  }
+  if (['min', 'full'].includes(b.resitCap)) s.resitCap = b.resitCap;
+  if (b.risk != null) s.risk = Math.max(1, Math.min(10, int(b.risk) || 2));
+  if (b.waText != null) s.waText = str(b.waText, 600);
   if (b.ar && typeof b.ar === 'object') {
     const a = Object.assign({}, s.ar), x = b.ar;
     if (Array.isArray(x.lines)) a.lines = [str(x.lines[0], 160), str(x.lines[1], 160)];
@@ -144,6 +155,7 @@ function cleanSettings(b, old) {
   return s;
 }
 
+const phoneOf = v => String(v == null ? '' : v).replace(/[^0-9+]/g, '').replace(/(?!^)\+/g, '').slice(0, 20);
 const ID = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
 function cleanRemarks(list) {
   const out = [], seen = new Set();
@@ -216,7 +228,46 @@ const PUBLIC = {
       throw new Fail(401, 'login');
     }
     await q('DELETE FROM login_fails WHERE key=$1', [key]);
+    if (needsCode(u) && mailReady()) {   // 3.0: the administrator's second step, a code by e-mail
+      const s = await one('SELECT name FROM schools WHERE id=$1', [u.school_id]);
+      const ticket = await mailCode(u, 'login', u.email, s && s.name);
+      return { twofa: true, ticket, email: maskMail(u.email) };
+    }
     return { token: await session(u) };
+  },
+  async login2(b) {
+    const row = await useCode(b.ticket, b.code, 'login');
+    const u = await one('SELECT * FROM users WHERE id=$1 AND active', [row.user_id]); if (!u) throw new Fail(401, 'login');
+    return { token: await session(u) };
+  },
+  /* 3.0: a parent's private link: their child's approved report cards (and the year's result), without an account */
+  async parentView(b) {
+    const code = str(b.code, 16).toUpperCase();
+    if (!/^[A-Z0-9]{8,16}$/.test(code)) throw new Fail(404, 'code');
+    const link = await one('SELECT * FROM parent_links WHERE code=$1', [code]); if (!link) throw new Fail(404, 'code');
+    const sc = await one('SELECT * FROM schools WHERE id=$1', [link.school_id]), st = settingsOf(sc), stu = await one('SELECT * FROM students WHERE id=$1', [link.student_id]);
+    const aps = await q('SELECT a.term_id FROM approvals a JOIN terms t ON t.id=a.term_id WHERE a.student_id=$1 AND t.school_id=$2 ORDER BY a.term_id', [stu.id, sc.id]);
+    const terms = aps.length ? await q('SELECT * FROM terms WHERE id = ANY($1::int[]) ORDER BY id', [aps.map(r => r.term_id)]) : [];
+    const out = { school: { name: st.schoolName || sc.name, logo: sc.logo || '' }, settings: st, student: { name: stu.name, number: stu.number }, terms: [] };
+    const n = v => v == null ? null : +v;
+    for (const t of terms) {
+      const enr = await one('SELECT class_id FROM enrolments WHERE term_id=$1 AND student_id=$2', [t.id, stu.id]);
+      const c = await one('SELECT * FROM classes WHERE id=$1', [enr ? enr.class_id : stu.class_id]); if (!c) continue;
+      const subjects = await q('SELECT * FROM subjects WHERE class_id=$1 ORDER BY sort, id', [c.id]);
+      const marks = await q('SELECT subject_id, value, abs, grade FROM marks WHERE term_id=$1 AND student_id=$2', [t.id, stu.id]);
+      const cw = await q('SELECT subject_id, item, value, abs FROM cw_marks WHERE term_id=$1 AND student_id=$2', [t.id, stu.id]);
+      const cm = await one('SELECT text FROM comments WHERE term_id=$1 AND student_id=$2', [t.id, stu.id]);
+      const rm = await q('SELECT item, choice, note FROM remarks WHERE term_id=$1 AND student_id=$2', [t.id, stu.id]);
+      const hash = await marksHash(t.id, stu.id), vc = await one('SELECT code FROM verify_codes WHERE term_id=$1 AND student_id=$2 AND hash=$3', [t.id, stu.id, hash]);
+      out.terms.push({ term: termOut(t), cls: { id: c.id, name: c.name, stage: c.stage, section: c.section || 'en' }, exempt: stu.exempt || [],
+        subjects: subjects.map(s => ({ id: s.id, classId: s.class_id, name: s.name, max: +s.max, min: +s.min, counted: s.counted, kind: s.kind || 'mark', sort: s.sort, cw: s.cw && s.cw.items ? s.cw : { on: false } })),
+        marks: marks.map(m => ({ subjectId: m.subject_id, value: n(m.value), abs: m.abs, grade: m.grade || null })), cwMarks: cw.map(m => ({ subjectId: m.subject_id, item: m.item, value: n(m.value), abs: m.abs })),
+        comment: cm ? cm.text : '', remarks: rm.map(r => ({ item: r.item, choice: r.choice, note: r.note })), verify: vc ? vc.code : null });
+    }
+    const years = [...new Set(out.terms.map(x => x.term.year))];
+    out.resits = years.length ? (await q('SELECT year, subject_id, value, abs FROM resits WHERE school_id=$1 AND student_id=$2 AND year = ANY($3::text[])', [sc.id, stu.id, years])).map(r => ({ year: r.year, subjectId: r.subject_id, value: n(r.value), abs: r.abs })) : [];
+    if (st.annual && st.annual.on) out.yearTerms = years.length ? (await q('SELECT * FROM terms WHERE school_id=$1 AND year = ANY($2::text[]) ORDER BY id', [sc.id, years])).map(termOut) : [];
+    return out;
   },
 };
 
@@ -227,13 +278,54 @@ async function marksHash(termId, studentId) {
   return H.sha(JSON.stringify([m.map(r => [r.subject_id, r.value == null ? null : +r.value, r.abs, r.grade]), c.map(r => [r.subject_id, r.item, r.value == null ? null : +r.value, r.abs])])).slice(0, 32);
 }
 
+/* 3.0: who was in which class in a term. A term from a past year keeps its classes (enrolments, written when the
+   students move up); the current year's terms use the students' classes now, without those who left. */
+async function studentsOf(sid, t, ids) {
+  if (!ids.length) return [];
+  const enr = t ? await q('SELECT student_id, class_id FROM enrolments WHERE term_id=$1', [t.id]) : [];
+  if (enr.length) {
+    const cm = new Map(enr.map(r => [r.student_id, r.class_id])), want = new Set(ids);
+    return (await q('SELECT * FROM students WHERE school_id=$1 AND id = ANY($2::int[]) ORDER BY sort, name', [sid, enr.map(r => r.student_id)]))
+      .map(s => Object.assign(s, { class_id: cm.get(s.id) })).filter(s => want.has(s.class_id)).sort((a, b) => a.class_id - b.class_id);
+  }
+  return q('SELECT * FROM students WHERE school_id=$1 AND class_id = ANY($2::int[]) AND NOT archived ORDER BY class_id, sort, name', [sid, ids]);
+}
+// 3.0: e-mail (the administrator's sign-in code), sent through Resend when RESEND_API_KEY is set
+const mailReady = () => !!(global.__OOZ_MAIL__ || process.env.RESEND_API_KEY);
+async function sendMail(to, subject, text) {
+  if (global.__OOZ_MAIL__) { global.__OOZ_MAIL__.push({ to, subject, text }); return; }
+  if (!process.env.RESEND_API_KEY) throw new Fail(503, 'mail_off');
+  const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: process.env.MAIL_FROM || 'Ooz Marks <onboarding@resend.dev>', to: [to], subject, text }) });
+  if (!r.ok) throw new Fail(502, 'mail_failed');
+}
+const six = () => String(require('crypto').randomInt(0, 1000000)).padStart(6, '0');
+async function mailCode(user, purpose, email, schoolName) {
+  const ticket = H.token(), c = six();
+  await q('DELETE FROM login_codes WHERE user_id=$1 AND purpose=$2', [user.id, purpose]);
+  await q(`DELETE FROM login_codes WHERE expires < now()`, []);
+  await q(`INSERT INTO login_codes (ticket, user_id, code_hash, purpose, email, expires) VALUES ($1,$2,$3,$4,$5, now() + interval '10 minutes')`, [H.sha(ticket), user.id, H.sha(c), purpose, email]);
+  await sendMail(email, 'Ooz Marks — ' + c, 'Ooz Marks\n' + (schoolName || '') + '\n\nرمز الدخول / Sign-in code: ' + c + '\n\nصالح لمدة 10 دقائق. Valid for 10 minutes.\nإذا لم تطلبه فتجاهل هذه الرسالة وغيّر كلمة المرور. If you did not ask for it, ignore this e-mail and change your password.');
+  return ticket;
+}
+async function useCode(ticket, code, purpose) {
+  const row = await one(`SELECT * FROM login_codes WHERE ticket=$1 AND purpose=$2 AND expires > now()`, [H.sha(String(ticket || '')), purpose]);
+  if (!row) throw new Fail(400, 'code_expired');
+  if (row.tries >= 5) { await q('DELETE FROM login_codes WHERE ticket=$1', [row.ticket]); throw new Fail(429, 'too_many'); }
+  if (!H.same(H.sha(String(code || '').trim()), row.code_hash)) { await q('UPDATE login_codes SET tries=tries+1 WHERE ticket=$1', [row.ticket]); throw new Fail(400, 'code_wrong'); }
+  await q('DELETE FROM login_codes WHERE ticket=$1', [row.ticket]);
+  return row;
+}
+const maskMail = e => { const [a, d] = String(e).split('@'); return (a || '').slice(0, 2) + '•••@' + (d || ''); };
+const needsCode = u => !!u.twofa && !!u.email && (u.role === 'admin' || scopeOf(u).principal);
+
 // ---------- signed-in operations ----------
 // roles: who may call; write: blocked when the trial is over and there is no licence.
 const OPS = {
   me: { roles: ROLES, async run(ctx) {
     const terms = await q('SELECT * FROM terms WHERE school_id=$1 ORDER BY id', [ctx.school.id]);
     return { user: userOut(ctx.user), school: { code: ctx.school.code, name: ctx.school.name, status: status(ctx.school) }, settings: settingsOf(ctx.school),
-      logo: ctx.school.logo, terms: terms.map(termOut), term: termOut(await currentTerm(ctx.school.id)) };
+      logo: ctx.school.logo, terms: terms.map(termOut), term: termOut(await currentTerm(ctx.school.id)), mail: mailReady() };
   } },
   logout: { roles: ROLES, async run(ctx) { await q('DELETE FROM sessions WHERE token_hash=$1', [ctx.tokenHash]); return { ok: true }; } },
   changePassword: { roles: ROLES, async run(ctx, b) {
@@ -258,7 +350,7 @@ const OPS = {
       subjects = subjects.filter(s => full.has(s.class_id) || (mine.has(s.class_id) && (s.teacher_id === me || classes.find(c => c.id === s.class_id && c.class_teacher_id === me))));
     }
     const ids = classes.map(c => c.id);
-    const students = ids.length ? await q('SELECT * FROM students WHERE school_id=$1 AND class_id = ANY($2::int[]) ORDER BY class_id, sort, name', [sid, ids]) : [];
+    const students = await studentsOf(sid, t, ids);
     const stIds = students.map(s => s.id), sbIds = subjects.map(s => s.id);
     const marks = t && stIds.length ? await q('SELECT student_id, subject_id, value, abs, grade FROM marks WHERE term_id=$1 AND student_id = ANY($2::int[]) AND subject_id = ANY($3::int[])', [t.id, stIds, sbIds]) : [];
     const cwIds = subjects.filter(s => cwOf(s)).map(s => s.id);
@@ -281,7 +373,7 @@ const OPS = {
       term: termOut(t),
       classes: classes.map(c => ({ id: c.id, name: c.name, stage: c.stage, section: c.section || 'en', classTeacherId: c.class_teacher_id, sort: c.sort })),
       subjects: subjects.map(s => ({ id: s.id, classId: s.class_id, name: s.name, max: +s.max, min: +s.min, counted: s.counted, kind: s.kind || 'mark', teacherId: s.teacher_id, sort: s.sort, cw: s.cw && s.cw.items ? s.cw : { on: false } })),
-      students: students.map(s => ({ id: s.id, classId: s.class_id, name: s.name, number: s.number, exempt: s.exempt || [], sort: s.sort })),
+      students: students.map(s => ({ id: s.id, classId: s.class_id, name: s.name, number: s.number, exempt: s.exempt || [], sort: s.sort, phone: all || scopeOf(ctx.user).director ? s.phone || '' : undefined })),
       marks: marks.map(m => ({ studentId: m.student_id, subjectId: m.subject_id, value: m.value == null ? null : +m.value, abs: m.abs, grade: m.grade || null })),
       comments: comments.map(c => ({ studentId: c.student_id, text: c.text, returned: c.returned_note })),
       cwMarks: cwMarks.map(m => ({ studentId: m.student_id, subjectId: m.subject_id, item: m.item, value: m.value == null ? null : +m.value, abs: m.abs })),
@@ -398,10 +490,10 @@ const OPS = {
     const name = str(b.name, 120); if (!name) throw bad('required');
     const exempt = (Array.isArray(b.exempt) ? b.exempt : []).map(int).filter(Boolean);
     if (b.id) {
-      const r = await one('UPDATE students SET name=$1, number=$2, exempt=$3::jsonb, class_id=$4, sort=$5 WHERE id=$6 AND school_id=$7 RETURNING id', [name, str(b.number, 30), JSON.stringify(exempt), cls.id, int(b.sort), int(b.id), ctx.school.id]);
+      const r = await one('UPDATE students SET name=$1, number=$2, exempt=$3::jsonb, class_id=$4, sort=$5, phone=COALESCE($8, phone) WHERE id=$6 AND school_id=$7 RETURNING id', [name, str(b.number, 30), JSON.stringify(exempt), cls.id, int(b.sort), int(b.id), ctx.school.id, b.phone == null ? null : phoneOf(b.phone)]);
       if (!r) throw new Fail(404, 'student'); return { id: r.id };
     }
-    const r = await one('INSERT INTO students (school_id, class_id, name, number, exempt, sort) VALUES ($1,$2,$3,$4,$5::jsonb,$6) RETURNING id', [ctx.school.id, cls.id, name, str(b.number, 30), JSON.stringify(exempt), int(b.sort)]);
+    const r = await one('INSERT INTO students (school_id, class_id, name, number, exempt, sort, phone) VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7) RETURNING id', [ctx.school.id, cls.id, name, str(b.number, 30), JSON.stringify(exempt), int(b.sort), phoneOf(b.phone)]);
     return { id: r.id };
   } },
   deleteStudent: { roles: ['admin'], sys: true, write: true, async run(ctx, b) {
@@ -435,10 +527,10 @@ const OPS = {
         if (!s) return errors.push({ row: r.row || i + 2, code: 'subject', value: str(sn, 60) });
         ex.push(s.id);
       }
-      ready.push([cid, name, str(r.number, 30), JSON.stringify(ex)]);
+      ready.push([cid, name, str(r.number, 30), JSON.stringify(ex), phoneOf(r.phone)]);
     });
     if (errors.length) return { added: 0, errors };
-    for (const [cid, name, number, ex] of ready) await q('INSERT INTO students (school_id, class_id, name, number, exempt) VALUES ($1,$2,$3,$4,$5::jsonb)', [ctx.school.id, cid, name, number, ex]);
+    for (const [cid, name, number, ex, ph] of ready) await q('INSERT INTO students (school_id, class_id, name, number, exempt, phone) VALUES ($1,$2,$3,$4,$5::jsonb,$6)', [ctx.school.id, cid, name, number, ex, ph]);
     await audit(ctx, 'importStudents', { added: ready.length });
     return { added: ready.length, errors: [] };
   } },
@@ -803,11 +895,11 @@ const OPS = {
   backup: { roles: ['admin'], sys: true, async run(ctx) {
     const sid = ctx.school.id, sc = await one('SELECT name, settings, logo FROM schools WHERE id=$1', [sid]);
     const rows = async (sql, p) => q(sql, p || [sid]);
-    const terms = await rows('SELECT id, name, year, title_ar, is_current, locked FROM terms WHERE school_id=$1 ORDER BY id');
-    const users = await rows('SELECT id, username, name, role, pass_hash, must_change, active, scope, uid FROM users WHERE school_id=$1 ORDER BY id');
+    const terms = await rows('SELECT id, name, year, title_ar, is_current, locked, archived FROM terms WHERE school_id=$1 ORDER BY id');
+    const users = await rows('SELECT id, username, name, role, pass_hash, must_change, active, scope, uid, email, twofa FROM users WHERE school_id=$1 ORDER BY id');
     const classes = await rows('SELECT id, name, stage, section, class_teacher_id, sort, uid FROM classes WHERE school_id=$1 ORDER BY id');
     const subjects = await rows('SELECT id, class_id, name, max, min, counted, kind, teacher_id, sort, cw, uid FROM subjects WHERE school_id=$1 ORDER BY id');
-    const students = await rows('SELECT id, class_id, name, number, exempt, sort, uid FROM students WHERE school_id=$1 ORDER BY id');
+    const students = await rows('SELECT id, class_id, name, number, exempt, sort, uid, phone, archived FROM students WHERE school_id=$1 ORDER BY id');
     const T = 'term_id IN (SELECT id FROM terms WHERE school_id=$1)';
     const marks = await rows(`SELECT term_id, student_id, subject_id, value, abs, grade FROM marks WHERE ${T}`);
     const cw = await rows(`SELECT term_id, student_id, subject_id, item, value, abs FROM cw_marks WHERE ${T}`);
@@ -817,18 +909,22 @@ const OPS = {
     const subs = await rows(`SELECT term_id, subject_id, state, note, by_user, at FROM submissions WHERE ${T}`);
     const crs = await rows(`SELECT term_id, class_id, state, note, by_user, at FROM class_reviews WHERE ${T}`);
     const codes = await rows(`SELECT code, term_id, student_id, hash, summary, created_at FROM verify_codes WHERE school_id=$1`);
+    const enr = await rows(`SELECT term_id, student_id, class_id FROM enrolments WHERE ${T}`);
+    const resits = await rows('SELECT year, student_id, subject_id, value, abs FROM resits WHERE school_id=$1');
+    const links = await rows('SELECT code, student_id FROM parent_links WHERE school_id=$1');
     await audit(ctx, 'backup', {});
     const n = v => v == null ? null : +v;
     return { app: 'Ooz Marks', kind: 'backup', version: 1, at: new Date().toISOString(), school: { code: ctx.school.code, name: sc.name, settings: sc.settings, logo: sc.logo },
-      terms: terms.map(x => [x.id, x.name, x.year, x.title_ar, x.is_current, x.locked]),
-      users: users.map(x => [x.id, x.username, x.name, x.role, x.pass_hash, x.must_change, x.active, x.scope, x.uid]),
+      terms: terms.map(x => [x.id, x.name, x.year, x.title_ar, x.is_current, x.locked, x.archived]),
+      users: users.map(x => [x.id, x.username, x.name, x.role, x.pass_hash, x.must_change, x.active, x.scope, x.uid, x.email, x.twofa]),
       classes: classes.map(x => [x.id, x.name, x.stage, x.section, x.class_teacher_id, x.sort, x.uid]),
       subjects: subjects.map(x => [x.id, x.class_id, x.name, n(x.max), n(x.min), x.counted, x.kind, x.teacher_id, x.sort, x.cw, x.uid]),
-      students: students.map(x => [x.id, x.class_id, x.name, x.number, x.exempt, x.sort, x.uid]),
+      students: students.map(x => [x.id, x.class_id, x.name, x.number, x.exempt, x.sort, x.uid, x.phone, x.archived]),
       marks: marks.map(x => [x.term_id, x.student_id, x.subject_id, n(x.value), x.abs, x.grade]), cw: cw.map(x => [x.term_id, x.student_id, x.subject_id, x.item, n(x.value), x.abs]),
       comments: comments.map(x => [x.term_id, x.student_id, x.text, x.returned_note]), remarks: remarks.map(x => [x.term_id, x.student_id, x.item, x.choice, x.note]),
       approvals: approvals.map(x => [x.term_id, x.student_id, x.by_user, x.at]), submissions: subs.map(x => [x.term_id, x.subject_id, x.state, x.note, x.by_user, x.at]),
-      classReviews: crs.map(x => [x.term_id, x.class_id, x.state, x.note, x.by_user, x.at]), codes: codes.map(x => [x.code, x.term_id, x.student_id, x.hash, x.summary, x.created_at]) };
+      classReviews: crs.map(x => [x.term_id, x.class_id, x.state, x.note, x.by_user, x.at]), codes: codes.map(x => [x.code, x.term_id, x.student_id, x.hash, x.summary, x.created_at]),
+      enrolments: enr.map(x => [x.term_id, x.student_id, x.class_id]), resits: resits.map(x => [x.year, x.student_id, x.subject_id, n(x.value), x.abs]), parentLinks: links.map(x => [x.code, x.student_id]) };
   } },
   restore: { roles: ['admin'], sys: true, write: true, async run(ctx, b) {
     const x = b.data;
@@ -842,19 +938,19 @@ const OPS = {
     if (sc.settings && typeof sc.settings === 'object') await q('UPDATE schools SET settings=$1::jsonb WHERE id=$2', [JSON.stringify(cleanSettings(sc.settings, settingsOf({ settings: {} }))), sid]);
     if (typeof sc.logo === 'string' && (!sc.logo || /^data:image\/(png|jpeg|webp);base64,/.test(sc.logo)) && sc.logo.length <= 700000) await q('UPDATE schools SET logo=$1 WHERE id=$2', [sc.logo, sid]);
     const U = new Map(), C = new Map(), S = new Map(), P = new Map(), Tm = new Map(), J = v => JSON.stringify(v == null ? {} : v);
-    for (const [id, username, name, role, hash, must, active, scope, uid] of x.users || []) {
+    for (const [id, username, name, role, hash, must, active, scope, uid, email, twofa] of x.users || []) {
       if (String(username) === me.username) { await q('UPDATE users SET name=$1, scope=$2::jsonb WHERE id=$3', [str(name, 80), J(scope), me.id]); U.set(id, me.id); continue; }
       if (!ROLES.includes(role) || !/^s1\$/.test(String(hash || ''))) continue;
-      const r = await one('INSERT INTO users (school_id, username, name, role, pass_hash, must_change, active, scope, uid) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9) RETURNING id', [sid, str(username, 40).toLowerCase(), str(name, 80), role, hash, !!must, active !== false, J(scope), str(uid, 60)]);
+      const r = await one('INSERT INTO users (school_id, username, name, role, pass_hash, must_change, active, scope, uid, email, twofa) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11) RETURNING id', [sid, str(username, 40).toLowerCase(), str(name, 80), role, hash, !!must, active !== false, J(scope), str(uid, 60), str(email, 120), !!twofa]);
       U.set(id, r.id);
     }
     const u = v => v == null ? null : (U.get(v) || null);
-    for (const [id, name, year, titleAr, cur, locked] of x.terms) { const r = await one('INSERT INTO terms (school_id, name, year, title_ar, is_current, locked) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [sid, str(name, 60), str(year, 30), str(titleAr, 120), !!cur, !!locked]); Tm.set(id, r.id); }
+    for (const [id, name, year, titleAr, cur, locked, arch] of x.terms) { const r = await one('INSERT INTO terms (school_id, name, year, title_ar, is_current, locked, archived) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id', [sid, str(name, 60), str(year, 30), str(titleAr, 120), !!cur, !!locked, !!arch]); Tm.set(id, r.id); }
     for (const [id, name, stage, section, ct, sort, uid] of x.classes) { const r = await one('INSERT INTO classes (school_id, name, stage, section, class_teacher_id, sort, uid) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id', [sid, str(name, 40), STAGES.includes(stage) ? stage : 'primary', SECTIONS.includes(section) ? section : 'en', u(ct), int(sort), str(uid, 60)]); C.set(id, r.id); }
     for (const [id, cid, name, max, min, counted, kind, tid, sort, cw, uid] of x.subjects || []) { if (!C.has(cid)) continue;
       const r = await one('INSERT INTO subjects (school_id, class_id, name, max, min, counted, kind, teacher_id, sort, cw, uid) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11) RETURNING id', [sid, C.get(cid), str(name, 60), Number(max) || 0, Number(min) || 0, counted !== false, KINDS.includes(kind) ? kind : 'mark', u(tid), int(sort), J(cw), str(uid, 60)]); S.set(id, r.id); }
-    for (const [id, cid, name, number, exempt, sort, uid] of x.students || []) { if (!C.has(cid)) continue;
-      const r = await one('INSERT INTO students (school_id, class_id, name, number, exempt, sort, uid) VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7) RETURNING id', [sid, C.get(cid), str(name, 120), str(number, 30), JSON.stringify((Array.isArray(exempt) ? exempt : []).map(e => S.get(e)).filter(Boolean)), int(sort), str(uid, 60)]); P.set(id, r.id); }
+    for (const [id, cid, name, number, exempt, sort, uid, phone, arch] of x.students || []) { if (!C.has(cid)) continue;
+      const r = await one('INSERT INTO students (school_id, class_id, name, number, exempt, sort, uid, phone, archived) VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9) RETURNING id', [sid, C.get(cid), str(name, 120), str(number, 30), JSON.stringify((Array.isArray(exempt) ? exempt : []).map(e => S.get(e)).filter(Boolean)), int(sort), str(uid, 60), phoneOf(phone), !!arch]); P.set(id, r.id); }
     // the rows, many at a time
     const bulk = async (table, cols, list, types) => { for (let i = 0; i < list.length; i += 400) { const part = list.slice(i, i + 400);
       await q(`INSERT INTO ${table} (${cols.join(', ')}) SELECT * FROM ${cols.map((c, k) => 'unnest($' + (k + 1) + '::' + types[k] + '[])').join(', ').replace(/^/, 'ROWS FROM (').replace(/$/, ')')} ON CONFLICT DO NOTHING`, cols.map((c, k) => part.map(r => r[k]))); } };
@@ -869,9 +965,136 @@ const OPS = {
     // the QR codes already printed keep working
     for (const [code, tid, stid, hash, summary, at] of x.codes || []) if (Tm.has(tid) && P.has(stid) && /^[A-Z0-9]{6,16}$/.test(String(code)))
       await q('INSERT INTO verify_codes (code, school_id, term_id, student_id, hash, summary, created_at) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7) ON CONFLICT (code) DO NOTHING', [code, sid, Tm.get(tid), P.get(stid), String(hash), J(summary), at || new Date().toISOString()]);
+    await bulk('enrolments', ['term_id', 'student_id', 'class_id'], (x.enrolments || []).filter(r => Tm.has(r[0]) && P.has(r[1]) && C.has(r[2])).map(r => [Tm.get(r[0]), P.get(r[1]), C.get(r[2])]), ['int', 'int', 'int']);
+    for (const r of x.resits || []) if (P.has(r[1]) && S.has(r[2])) await q('INSERT INTO resits (school_id, year, student_id, subject_id, value, abs) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING', [sid, str(r[0], 30), P.get(r[1]), S.get(r[2]), r[3] == null ? null : Number(r[3]), !!r[4]]);
+    for (const [code, stid] of x.parentLinks || []) if (P.has(stid) && /^[A-Z0-9]{8,16}$/.test(String(code))) await q('INSERT INTO parent_links (code, school_id, student_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [code, sid, P.get(stid)]);
     if (!(await one('SELECT 1 FROM terms WHERE school_id=$1 AND is_current', [sid]))) await q('UPDATE terms SET is_current=true WHERE id=(SELECT max(id) FROM terms WHERE school_id=$1)', [sid]);
     await audit(ctx, 'restore', { classes: C.size, students: P.size, marks: (x.marks || []).length, at: str(x.at, 30) });
     return { classes: C.size, students: P.size, terms: Tm.size };
+  } },
+
+  // ----- 3.0 -----
+  /* the terms of one school year, each with what `data` gives for it (the year's result is worked out on the device) */
+  yearData: { roles: ROLES, async run(ctx, b) {
+    const year = str(b.year, 30) || ((await currentTerm(ctx.school.id)) || {}).year || '';
+    const terms = await q('SELECT * FROM terms WHERE school_id=$1 AND year=$2 ORDER BY id', [ctx.school.id, year]);
+    const out = { year, terms: terms.map(termOut), data: {} };
+    for (const t of terms) out.data[t.id] = await OPS.data.run(ctx, { termId: t.id });
+    const ids = [...new Set(Object.values(out.data).flatMap(d => d.students.map(s => s.id)))];
+    out.resits = ids.length ? (await q('SELECT student_id, subject_id, value, abs FROM resits WHERE school_id=$1 AND year=$2 AND student_id = ANY($3::int[])', [ctx.school.id, year, ids]))
+      .map(r => ({ studentId: r.student_id, subjectId: r.subject_id, value: r.value == null ? null : +r.value, abs: r.abs })) : [];
+    return out;
+  } },
+  /* the second round: marks for the subjects a student failed in the year; entered by the principal, the academic
+     director of the class or the subject's teacher */
+  saveResits: { roles: ['teacher', 'admin'], write: true, async run(ctx, b) {
+    const year = str(b.year, 30); if (!year) throw bad('required');
+    const sub = await one('SELECT * FROM subjects WHERE id=$1 AND school_id=$2', [int(b.subjectId), ctx.school.id]); if (!sub) throw new Fail(404, 'subject');
+    const c = await classOf(ctx, sub.class_id);
+    if (!(seesAll(ctx.user) || covers(ctx.user, c) || sub.teacher_id === ctx.user.id)) throw new Fail(403, 'not_yours');
+    const terms = await q('SELECT id FROM terms WHERE school_id=$1 AND year=$2', [ctx.school.id, year]); if (!terms.length) throw new Fail(404, 'term');
+    const inClass = new Set((await q('SELECT student_id FROM enrolments WHERE term_id = ANY($1::int[]) AND class_id=$2', [terms.map(x => x.id), c.id])).map(r => r.student_id));
+    (await q('SELECT id FROM students WHERE class_id=$1', [c.id])).forEach(r => inClass.add(r.id));
+    let n = 0;
+    for (const e of (Array.isArray(b.entries) ? b.entries : []).slice(0, 500)) {
+      const sid = int(e.studentId); if (!inClass.has(sid)) throw bad('student');
+      const abs = !!e.abs, v = abs ? null : num(e.value);
+      if (Number.isNaN(v) || (v != null && (v < 0 || v > +sub.max))) throw new Fail(400, 'range', String(e.value));
+      if (!abs && v == null) await q('DELETE FROM resits WHERE school_id=$1 AND year=$2 AND student_id=$3 AND subject_id=$4', [ctx.school.id, year, sid, sub.id]);
+      else await q(`INSERT INTO resits (school_id, year, student_id, subject_id, value, abs, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7)
+        ON CONFLICT (school_id, year, student_id, subject_id) DO UPDATE SET value=EXCLUDED.value, abs=EXCLUDED.abs, updated_by=EXCLUDED.updated_by, updated_at=now()`, [ctx.school.id, year, sid, sub.id, v, abs, ctx.user.id]);
+      await audit(ctx, 'resit', { year, student: sid, subject: sub.id, to: abs ? 'Abs' : v });
+      n++;
+    }
+    return { saved: n };
+  } },
+  /* a new school year: every term of the old year keeps who was in which class; the students move up (or stay, or
+     leave); the old terms are locked and archived; the new year's first term starts empty and becomes current */
+  promote: { roles: ['admin'], sys: true, write: true, async run(ctx, b) {
+    const sid = ctx.school.id, year = str(b.year, 30), newYear = str(b.newYear, 30), termName = str(b.termName, 60).toUpperCase() || 'FIRST TERM';
+    if (!year || !newYear || year === newYear) throw bad('required');
+    const terms = await q('SELECT id FROM terms WHERE school_id=$1 AND year=$2', [sid, year]); if (!terms.length) throw new Fail(404, 'term');
+    if (await one('SELECT 1 FROM terms WHERE school_id=$1 AND year=$2', [sid, newYear])) throw new Fail(409, 'year_exists');
+    const classes = new Map((await q('SELECT id FROM classes WHERE school_id=$1', [sid])).map(r => [r.id, r]));
+    const map = b.map && typeof b.map === 'object' ? b.map : {}, dec = b.decisions && typeof b.decisions === 'object' ? b.decisions : {};
+    const studs = await q('SELECT id, class_id FROM students WHERE school_id=$1 AND NOT archived', [sid]);
+    for (const t of terms) await q('INSERT INTO enrolments (term_id, student_id, class_id) SELECT $1, id, class_id FROM students WHERE school_id=$2 AND NOT archived ON CONFLICT DO NOTHING', [t.id, sid]);
+    await q('UPDATE terms SET locked=true, archived=true, is_current=false WHERE school_id=$1 AND year=$2', [sid, year]);
+    const out = { promoted: 0, retained: 0, left: 0, graduated: 0 };
+    const move = { id: [], c: [] }, gone = [];
+    for (const s of studs) {
+      const d = ['promote', 'retain', 'leave'].includes(dec[s.id]) ? dec[s.id] : 'promote';
+      if (d === 'leave') { gone.push(s.id); out.left++; continue; }
+      if (d === 'retain') { out.retained++; continue; }
+      const to = int(map[s.class_id]);
+      if (to === 0 && map[s.class_id] != null && String(map[s.class_id]) === '0') { gone.push(s.id); out.graduated++; continue; }   // the last class: graduates
+      if (to > 0 && classes.has(to)) { if (to !== s.class_id) { move.id.push(s.id); move.c.push(to); } out.promoted++; } else out.retained++;
+    }
+    if (move.id.length) await q('UPDATE students s SET class_id=x.c FROM unnest($1::int[], $2::int[]) AS x(id, c) WHERE s.id=x.id AND s.school_id=$3', [move.id, move.c, sid]);
+    if (gone.length) await q('UPDATE students SET archived=true WHERE school_id=$1 AND id = ANY($2::int[])', [sid, gone]);
+    const r = await one('INSERT INTO terms (school_id, name, year, is_current) VALUES ($1,$2,$3,true) RETURNING id', [sid, termName, newYear]);
+    await q('UPDATE terms SET is_current=(id=$1) WHERE school_id=$2', [r.id, sid]);
+    await audit(ctx, 'promote', Object.assign({ year, newYear }, out));
+    return Object.assign(out, { termId: r.id });
+  } },
+  /* a student's file: every term of every year, with the class they were in then (the device works out the results) */
+  studentHistory: { roles: ROLES, async run(ctx, b) {
+    const stu = await one('SELECT * FROM students WHERE id=$1 AND school_id=$2', [int(b.studentId), ctx.school.id]); if (!stu) throw new Fail(404, 'student');
+    const terms = await q('SELECT * FROM terms WHERE school_id=$1 ORDER BY id', [ctx.school.id]), out = { student: { id: stu.id, name: stu.name, number: stu.number, classId: stu.class_id, archived: stu.archived }, terms: [] };
+    const n = v => v == null ? null : +v, me = ctx.user;
+    for (const t of terms) {
+      const enr = await one('SELECT class_id FROM enrolments WHERE term_id=$1 AND student_id=$2', [t.id, stu.id]);
+      const anyEnr = enr || await one('SELECT 1 FROM enrolments WHERE term_id=$1 LIMIT 1', [t.id]);
+      if (!enr && anyEnr) continue;   // a past term the student was not in
+      const c = await one('SELECT * FROM classes WHERE id=$1', [enr ? enr.class_id : stu.class_id]); if (!c) continue;
+      const subjects = await q('SELECT * FROM subjects WHERE class_id=$1 ORDER BY sort, id', [c.id]);
+      const may = seesAll(me) || me.role === 'print' || covers(me, c) || c.class_teacher_id === me.id || subjects.some(s => s.teacher_id === me.id);
+      if (!may) continue;
+      const marks = await q('SELECT subject_id, value, abs, grade FROM marks WHERE term_id=$1 AND student_id=$2', [t.id, stu.id]);
+      if (!marks.length) continue;
+      const cw = await q('SELECT subject_id, item, value, abs FROM cw_marks WHERE term_id=$1 AND student_id=$2', [t.id, stu.id]);
+      const ap = await one('SELECT 1 FROM approvals WHERE term_id=$1 AND student_id=$2', [t.id, stu.id]);
+      out.terms.push({ term: termOut(t), cls: { id: c.id, name: c.name, stage: c.stage, section: c.section || 'en' }, approved: !!ap,
+        subjects: subjects.map(s => ({ id: s.id, classId: s.class_id, name: s.name, max: +s.max, min: +s.min, counted: s.counted, kind: s.kind || 'mark', sort: s.sort, cw: s.cw && s.cw.items ? s.cw : { on: false } })),
+        marks: marks.map(m => ({ studentId: stu.id, subjectId: m.subject_id, value: n(m.value), abs: m.abs, grade: m.grade || null })), cwMarks: cw.map(m => ({ studentId: stu.id, subjectId: m.subject_id, item: m.item, value: n(m.value), abs: m.abs })) });
+    }
+    out.resits = (await q('SELECT year, subject_id, value, abs FROM resits WHERE school_id=$1 AND student_id=$2', [ctx.school.id, stu.id])).map(r => ({ year: r.year, subjectId: r.subject_id, value: n(r.value), abs: r.abs }));
+    return out;
+  } },
+  /* the private links for parents (one per student, made once) */
+  parentLinks: { roles: ROLES, async run(ctx, b) {
+    const ids = (Array.isArray(b.studentIds) ? b.studentIds : []).map(int).slice(0, 2000), out = {};
+    if (!ids.length) return { codes: out };
+    const studs = await q('SELECT s.id, s.class_id, c.section, c.stage FROM students s JOIN classes c ON c.id=s.class_id WHERE s.school_id=$1 AND s.id = ANY($2::int[])', [ctx.school.id, ids]);
+    const have = new Map((await q('SELECT student_id, code FROM parent_links WHERE student_id = ANY($1::int[])', [studs.map(s => s.id)])).map(r => [r.student_id, r.code]));
+    for (const s of studs) {
+      if (!(seesAll(ctx.user) || ctx.user.role === 'print' || covers(ctx.user, { section: s.section, stage: s.stage }))) continue;
+      let c = have.get(s.id);
+      if (b.renew && c) { await q('DELETE FROM parent_links WHERE student_id=$1', [s.id]); c = null; }
+      for (let i = 0; i < 5 && !c; i++) { try { c = (await one('INSERT INTO parent_links (code, school_id, student_id) VALUES ($1,$2,$3) RETURNING code', [H.code(12), ctx.school.id, s.id])).code; } catch (e) { if (!/duplicate|unique/i.test(e.message)) throw e; } }
+      out[s.id] = c;
+    }
+    return { codes: out };
+  } },
+  /* the administrator's (or principal's) code by e-mail at sign-in: switched on from their account */
+  twofaStart: { roles: ROLES, async run(ctx, b) {
+    if (!(ctx.user.role === 'admin' || scopeOf(ctx.user).principal)) throw new Fail(403, 'role');
+    if (!mailReady()) throw new Fail(503, 'mail_off');
+    const email = str(b.email, 120).toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('email');
+    return { ticket: await mailCode(ctx.user, 'setup', email, ctx.school.name), email: maskMail(email) };
+  } },
+  twofaConfirm: { roles: ROLES, async run(ctx, b) {
+    const row = await useCode(b.ticket, b.code, 'setup');
+    if (row.user_id !== ctx.user.id) throw new Fail(403, 'role');
+    await q('UPDATE users SET email=$1, twofa=true WHERE id=$2', [row.email, ctx.user.id]);
+    await audit(ctx, 'twofa', { on: true });
+    return { ok: true };
+  } },
+  twofaOff: { roles: ROLES, async run(ctx, b) {
+    if (!H.checkPassword(String(b.password || ''), ctx.user.pass_hash)) throw new Fail(400, 'old_password');
+    await q('UPDATE users SET twofa=false WHERE id=$1', [ctx.user.id]);
+    await audit(ctx, 'twofa', { on: false });
+    return { ok: true };
   } },
   activate: { roles: ['admin'], sys: true, async run(ctx, b) {
     const r = verifyLicence(ctx.school.code, b.key);
