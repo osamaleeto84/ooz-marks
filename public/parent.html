@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#2F2D2A">
+<meta name="robots" content="noindex">
+<title>Ooz Marks — شهادات الطالب</title>
+<link rel="icon" type="image/png" href="img/icon-192.png">
+<style>
+@font-face{font-family:A;src:url(fonts/Almarai-ar.woff2) format('woff2');font-weight:400;unicode-range:U+0600-06FF,U+FB50-FDFF,U+FE70-FEFF,U+200C-200F}
+@font-face{font-family:A;src:url(fonts/Almarai-ar-700.woff2) format('woff2');font-weight:700;unicode-range:U+0600-06FF,U+FB50-FDFF,U+FE70-FEFF,U+200C-200F}
+@font-face{font-family:S;src:url(fonts/sora-latin-400-normal.woff2) format('woff2');font-weight:400}
+@font-face{font-family:S;src:url(fonts/sora-latin-700-normal.woff2) format('woff2');font-weight:700}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:A,S,system-ui,sans-serif;background:#F4EFE7;color:#2F2D2A;display:flex;flex-direction:column;align-items:center;padding:24px 14px}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:18px;direction:ltr}.brand img{width:40px;height:40px}.brand b{font-family:S;font-size:20px}.brand span{color:#C9A227}
+.card{width:100%;max-width:520px;background:#fff;border:1px solid #E6DED2;border-radius:22px;padding:22px;box-shadow:0 10px 30px rgba(47,45,42,.08)}
+.state{display:flex;gap:14px;align-items:center;padding:16px;border-radius:16px;margin-bottom:16px}
+.state i{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;color:#fff;font-style:normal;font-size:28px;font-weight:700}
+.state b{font-size:18px}.state p{margin:4px 0 0;font-size:13px;line-height:1.7}
+.ok{background:#E9F5EC}.ok i{background:#2F7A47}.wa{background:#FFF4DD}.wa i{background:#C98A12}.bad{background:#FBE9E7}.bad i{background:#B83A26}
+h1{font-size:20px;margin:0 0 4px}.mu{color:#7A746B;font-size:13px}
+table{width:100%;border-collapse:collapse;margin-top:14px;font-size:14px}th,td{padding:9px 8px;border-bottom:1px solid #EFE8DC;text-align:start}th{font-size:12px;color:#7A746B}
+.tot{display:flex;gap:10px;margin-top:14px}.tot div{flex:1;background:#2F2D2A;color:#F5C451;border-radius:14px;padding:12px;text-align:center}.tot b{display:block;font-size:22px;font-family:S}.tot span{font-size:12px;color:#D9CFC2}
+.en{font-family:S;direction:ltr;unicode-bidi:isolate}
+footer{margin-top:18px;font-size:12px;color:#7A746B;text-align:center;line-height:1.8}
+.term{border:1px solid #EFE8DC;border-radius:16px;padding:14px;margin-top:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.term .g{flex:1;min-width:180px}.term b{font-size:16px}
+.btn{border:0;border-radius:12px;background:#2F2D2A;color:#F5C451;font:700 14px A,S,sans-serif;padding:11px 16px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.btn.y{background:#C9A227;color:#2F2D2A}.btn:disabled{opacity:.5}
+.pct{font-family:S;font-size:20px;font-weight:700;color:#B97A1C}
+.logo{width:64px;height:64px;object-fit:contain;border-radius:12px;background:#fff}
+</style>
+</head>
+<body>
+<div class="brand"><img src="img/mark.png" alt=""><b>Ooz <span>Marks</span></b></div>
+<main class="card" id="out"><p class="mu">جارٍ التحميل… · Loading…</p></main>
+<footer><div dir="rtl">شهادات الطالب من مدرسته عبر Ooz Marks. هذا الرابط خاص بولي أمر الطالب فلا تشاركه.</div><div dir="ltr">Report cards from the school, through Ooz Marks. This link is private to the student's parent; do not share it.</div></footer>
+<script src="lib/pdf-lib.min.js"></script>
+<script src="lib/qrcode.js"></script>
+<script src="js/calc.js"></script>
+<script src="js/report.js"></script>
+<script src="js/report-ar.js"></script>
+<script src="js/yearcard.js"></script>
+<script src="js/parent.js"></script>
+</body>
+</html>
