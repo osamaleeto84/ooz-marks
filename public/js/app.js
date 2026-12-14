@@ -1,7 +1,7 @@
 /* Ooz Marks — students' results: principal dashboard, teachers' marks, class teachers' comments, review, approval, printing. */
 (function () {
 'use strict';
-const VERSION = '3.0.0';
+const VERSION = '3.0.1';
 const API_DEFAULT = 'https://ooz-marks.vercel.app';
 const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -279,11 +279,16 @@ async function render(anim) {
   if (!D.me) return;
   const s = SCREENS[D.view.name]; if (!s) return tab(navItems()[0][0]);
   const app = $('#app');
+  // keep the scroll place when the same screen is drawn again (e.g. after saving a mark)
+  const vkey = D.view.name + '|' + JSON.stringify(D.view.params || {}), same = !anim && render.key === vkey;
+  const keep = same ? { win: window.scrollY, main: ($('main', app) || {}).scrollTop || 0, sc: $$('main .tw, main .scroll, main [data-keep-scroll]', app).map(x => [x.scrollLeft, x.scrollTop]) } : null;
+  render.key = vkey;
   try {
     const out = await s(D.view.params || {});
     app.innerHTML = shell(out.title, out.sub, out.body, out.actions);
     if (!anim) $$('.enter', app).forEach(x => x.classList.remove('enter'));
     bindShell(); if (out.bind) out.bind($('main', app)); paintNet();
+    if (keep) { const mn = $('main', app); if (mn) mn.scrollTop = keep.main; window.scrollTo(0, keep.win); $$('main .tw, main .scroll, main [data-keep-scroll]', app).forEach((x, i) => { const v = keep.sc[i]; if (v) { x.scrollLeft = v[0]; x.scrollTop = v[1]; } }); }
   } catch (e) { if (!e.silent) { app.innerHTML = '<main style="flex:1"><div class="content"><div class="empty">' + ic('warn', 'l') + '<b>' + E(errText(e)) + '</b><button class="btn g" id="retry">' + t('إعادة المحاولة', 'Try again') + '</button></div></div></main>'; $('#retry').onclick = () => render(); } }
 }
 function bindShell() {
