@@ -988,7 +988,16 @@ async function ownerTools() {
   });
 }
 async function logout() { try { await api('logout'); } catch (e) {} D.cfg.token = ''; save(); D.me = null; D.data = null; D.stack = []; showAuth('login'); }
-async function reloadMe() { D.me = await api('me'); }
+// The logo is kept on the device with its version; the server sends it again only when it changed.
+async function reloadMe() {
+  const k = 'oozm-logo-' + D.cfg.code; let c = null;
+  try { c = JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) {}
+  let me = await api('me', c && c.v ? { logoV: c.v } : {});
+  if (me.logo == null && !(c && me.logoV && c.v === me.logoV)) me = await api('me');   // nothing usable kept: ask for the logo itself
+  if (me.logo == null) me.logo = c ? c.logo : '';
+  else if (me.logoV) { try { localStorage.setItem(k, JSON.stringify({ v: me.logoV, logo: me.logo })); } catch (e) {} }
+  D.me = me;
+}
 async function start() {
   applyLook();
   if (!D.cfg.token) return showAuth();

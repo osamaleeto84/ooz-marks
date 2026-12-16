@@ -50,6 +50,9 @@ const int = v => (Number.isFinite(+v) ? Math.trunc(+v) : 0);
 const num = v => { if (v === '' || v == null) return null; const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) ? n : NaN; };
 const bad = (code, msg) => new Fail(400, code, msg);
 async function one(sql, p) { const r = await q(sql, p); return r[0] || null; }
+// The school logo (a picture of up to 700 KB) is read only where it is needed, never with every request:
+// with every request it was most of the data the app moved out of the database.
+async function logoOf(sid) { const r = await one('SELECT logo FROM schools WHERE id=$1', [sid]); return (r && r.logo) || ''; }
 function status(s) {
   const now = Date.now(), lic = s.license_until ? new Date(s.license_until).getTime() : 0, trial = new Date(s.trial_ends).getTime();
   if (lic > now) return { state: 'licensed', until: s.license_until, daysLeft: Math.ceil((lic - now) / 864e5) };
@@ -322,10 +325,13 @@ const needsCode = u => !!u.twofa && !!u.email && (u.role === 'admin' || scopeOf(
 // ---------- signed-in operations ----------
 // roles: who may call; write: blocked when the trial is over and there is no licence.
 const OPS = {
-  me: { roles: ROLES, async run(ctx) {
+  me: { roles: ROLES, async run(ctx, b) {
+    // the app keeps the logo and sends the version it has (logoV): the logo comes back only when it changed
+    const lv = await one('SELECT md5(logo) AS v FROM schools WHERE id=$1', [ctx.school.id]), logoV = lv ? lv.v : '';
+    const logo = b && b.logoV && b.logoV === logoV ? undefined : await logoOf(ctx.school.id);
     const terms = await q('SELECT * FROM terms WHERE school_id=$1 ORDER BY id', [ctx.school.id]);
     return { user: userOut(ctx.user), school: { code: ctx.school.code, name: ctx.school.name, status: status(ctx.school) }, settings: settingsOf(ctx.school),
-      logo: ctx.school.logo, terms: terms.map(termOut), term: termOut(await currentTerm(ctx.school.id)), mail: mailReady() };
+      logo, logoV, terms: terms.map(termOut), term: termOut(await currentTerm(ctx.school.id)), mail: mailReady() };
   } },
   logout: { roles: ROLES, async run(ctx) { await q('DELETE FROM sessions WHERE token_hash=$1', [ctx.tokenHash]); return { ok: true }; } },
   changePassword: { roles: ROLES, async run(ctx, b) {
@@ -550,7 +556,7 @@ const OPS = {
       marks = await q('SELECT m.term_id, m.student_id, m.subject_id, m.value, m.abs, m.grade FROM marks m JOIN students s ON s.id=m.student_id WHERE s.school_id=$1', [sid]);
     }
     return {
-      school: { name: st.schoolName || ctx.school.name, logo: ctx.school.logo || '', year: t ? t.year : '' },
+      school: { name: st.schoolName || ctx.school.name, logo: await logoOf(sid), year: t ? t.year : '' },
       classes: classes.map(c => ({ id: c.id, name: c.name, stage: c.stage, section: c.section || 'en', uid: c.uid })),
       subjects: subjects.map(s => ({ id: s.id, classId: s.class_id, name: s.name, max: +s.max, kind: s.kind || 'mark', teacherId: s.teacher_id, uid: s.uid })),
       teachers: users.map(u => ({ id: u.id, name: u.name, uid: u.uid, active: u.active })),
@@ -1152,10 +1158,10 @@ module.exports = async (req, res) => {
     const m = /^Bearer\s+([A-Za-z0-9_-]{20,})$/.exec(String(req.headers.authorization || ''));
     if (!m) throw new Fail(401, 'auth');
     const th = H.sha(m[1]);
-    const row = await one(`SELECT u.*, s.id AS sid, s.code, s.name AS sname, s.settings, s.logo, s.trial_ends, s.license_until
+    const row = await one(`SELECT u.*, s.id AS sid, s.code, s.name AS sname, s.settings, s.trial_ends, s.license_until
       FROM sessions x JOIN users u ON u.id=x.user_id JOIN schools s ON s.id=u.school_id WHERE x.token_hash=$1 AND x.expires > now() AND u.active`, [th]);
     if (!row) throw new Fail(401, 'auth');
-    const ctx = { tokenHash: th, user: row, school: { id: row.sid, code: row.code, name: row.sname, settings: row.settings, logo: row.logo, trial_ends: row.trial_ends, license_until: row.license_until } };
+    const ctx = { tokenHash: th, user: row, school: { id: row.sid, code: row.code, name: row.sname, settings: row.settings, trial_ends: row.trial_ends, license_until: row.license_until } };
     if (!def.roles.includes(row.role) || (def.sys && row.role !== 'admin')) throw new Fail(403, 'role');
     if (def.write && status(ctx.school).state === 'expired') throw new Fail(402, 'expired');
     if (row.must_change && !['me', 'logout', 'changePassword'].includes(op)) throw new Fail(403, 'must_change');
