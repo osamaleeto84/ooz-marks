@@ -226,3 +226,5 @@ svg .draw{stroke-dasharray:1600;stroke-dashoffset:1600;animation:anDraw 1.4s eas
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}@media(max-width:760px){.grid3{grid-template-columns:1fr 1fr}}
 .chg{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;padding:6px 10px;border-radius:10px;background:var(--soft);font-size:13px;line-height:1.7;white-space:normal}
 .logi .mid small{margin-top:4px}
+
+.mark.saved,.inp.saved{box-shadow:0 0 0 3px #3FB37F!important;transition:box-shadow .2s}

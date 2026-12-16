@@ -102,6 +102,7 @@ root.OozV30Init = function (X) {
       $('#ry', m).onchange = () => { D.view.params = { year: $('#ry', m).value }; render(); };
       const save = async (key, val, abs) => { const [sid, sub] = key.split(':').map(Number);
         try { await api('saveResits', { year: y, subjectId: sub, entries: [{ studentId: sid, value: val, abs }] }); await loadYear(y, true); render(); } catch (e) { if (!e.silent) toast(X.errText(e), true); } };
+      $$('[data-rs]', m).forEach(inp => inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } }));
       $$('[data-rs]', m).forEach(inp => inp.onchange = () => { const v = inp.value.trim(); if (v !== '' && !isFinite(+v.replace(',', '.'))) return toast(t('درجة غير صالحة', 'Invalid mark'), true); save(inp.dataset.rs, v === '' ? '' : +v.replace(',', '.'), false); });
       $$('[data-rsa]', m).forEach(b => b.onclick = () => save(b.dataset.rsa, '', !b.classList.contains('on')));
       $('#rx', m).onclick = () => saveXlsx('Second-round-' + fileSafe(y) + '.xlsx', [['Second round', [[t('الفصل', 'Class'), t('الطالب', 'Student'), t('المادة', 'Subject'), t('السنوي %', 'Year %'), t('درجة الدور الثاني', 'Second-round mark'), t('النتيجة', 'Result')]]

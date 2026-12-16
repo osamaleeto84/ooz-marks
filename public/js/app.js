@@ -1,7 +1,7 @@
 /* Ooz Marks — students' results: principal dashboard, teachers' marks, class teachers' comments, review, approval, printing. */
 (function () {
 'use strict';
-const VERSION = '3.0.1';
+const VERSION = '3.0.2';
 const API_DEFAULT = 'https://ooz-marks.vercel.app';
 const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -303,11 +303,17 @@ function moreSheet() {
   const shown = phoneItems().map(x => x[0]), items = navItems().filter(x => !shown.includes(x[0]));
   dialog('<h2>' + t('المزيد', 'More') + '</h2><div class="list">' + items.map(([k, i, a, e]) => '<button class="li" data-go="' + k + '">' + ic(i) + '<span class="mid"><b>' + t(a, e) + '</b></span></button>').join('') + '</div>', (o, close) => $$('[data-go]', o).forEach(b => b.onclick = () => { close(); tab(b.dataset.go); }));
 }
+// a short green ring on a box whose mark has just been saved
+function savedFlash(inp) { if (!inp) return; inp.classList.remove('saved'); void inp.offsetWidth; inp.classList.add('saved'); setTimeout(() => inp.classList.remove('saved'), 1200); }
+window.savedFlash = savedFlash;
 function dialog(html, bind) {
   const o = document.createElement('div'); o.className = 'ov'; o.innerHTML = '<div class="dlg" role="dialog" aria-modal="true">' + html + '</div>';
   const close = () => o.remove(); o.addEventListener('click', e => { if (e.target === o) close(); }); document.body.appendChild(o);
   const f = $('input,select,textarea', o); if (f && !f.disabled) setTimeout(() => f.focus(), 60);
-  if (bind) bind(o, close); return o;
+  if (bind) bind(o, close);
+  // Enter after typing a mark = save (the dialog's Save button)
+  o.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing || !e.target.classList || !e.target.classList.contains('mark')) return; const ok = $('[data-ok]', o); if (!ok || ok.disabled) return; e.preventDefault(); if (o.dataset.busy) return; o.dataset.busy = 1; ok.click(); setTimeout(() => delete o.dataset.busy, 800); });
+  return o;
 }
 const confirmBox = (msg, yes, danger) => new Promise(res => dialog('<p style="margin:0;font-size:15px;line-height:1.7">' + msg + '</p><div class="acts"><button class="btn g" data-no>' + t('إلغاء', 'Cancel') + '</button><button class="btn' + (danger ? ' d' : '') + '" data-yes>' + (yes || t('تأكيد', 'Confirm')) + '</button></div>', (o, close) => { $('[data-no]', o).onclick = () => { close(); res(false); }; $('[data-yes]', o).onclick = () => { close(); res(true); }; }));
 const askText = (title, label, value) => new Promise(res => dialog('<h2>' + title + '</h2><div class="f"><label for="ask">' + label + '</label><textarea id="ask" rows="3">' + E(value || '') + '</textarea></div><div class="acts"><button class="btn g" data-no>' + t('إلغاء', 'Cancel') + '</button><button class="btn" data-yes>' + t('حفظ', 'Save') + '</button></div>', (o, close) => { $('[data-no]', o).onclick = () => { close(); res(null); }; $('[data-yes]', o).onclick = () => { const v = $('#ask', o).value.trim(); close(); res(v); }; }));
@@ -873,7 +879,7 @@ SCREENS.entry = async p => {
       saving = saving.then(() => api('saveMarks', { termId: d.term.id, subjectId: s.id, entries }).then(() => { entries.forEach(e => d.mk.set(e.studentId + ':' + s.id, { studentId: e.studentId, subjectId: s.id, value: e.abs || word ? null : (e.value === '' ? null : +e.value), grade: word && !e.abs ? e.grade || null : null, abs: e.abs })); })
         .catch(e => { if (!e.silent) toast(errText(e), true); entries.forEach(x => pending.set(x.studentId, x)); })); return saving; };
     const queue = id => { const v = local(id); if (word) { pending.set(id, { studentId: id, grade: v.raw, abs: v.abs }); clearTimeout(timer); timer = setTimeout(flush, 400); return; } const num = v.raw === '' ? '' : Number(v.raw.replace(',', '.')); if (v.raw !== '' && (!isFinite(num) || num < 0 || num > s.max)) return; pending.set(id, { studentId: id, value: num, abs: v.abs }); clearTimeout(timer); timer = setTimeout(flush, 700); };
-    $$('[data-mark]', m).forEach(inp => { inp.oninput = inp.onchange = () => { paint(); queue(+inp.dataset.mark); }; inp.onkeydown = e => { if (e.key === 'Enter') { const all = $$('[data-mark]:not([disabled])', m), i = all.indexOf(inp); if (all[i + 1]) all[i + 1].focus(); else inp.blur(); } }; });
+    $$('[data-mark]', m).forEach(inp => { inp.oninput = inp.onchange = () => { paint(); queue(+inp.dataset.mark); }; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); queue(+inp.dataset.mark); clearTimeout(timer); flush().then(() => savedFlash(inp)); const all = $$('[data-mark]:not([disabled])', m), i = all.indexOf(inp); if (all[i + 1]) all[i + 1].focus(); else inp.blur(); } }; });
     $$('[data-abs]', m).forEach(b => b.onclick = () => { const id = +b.dataset.abs, on = !b.classList.contains('on'); b.classList.toggle('on', on); const inp = $('[data-mark="' + id + '"]', m); inp.disabled = on; if (on) inp.value = ''; paint(); queue(id); });
     const sb = $('#send', m); if (sb) sb.onclick = async () => { clearTimeout(timer); await run(() => flush()); if (!(await W3().preSend(s, c, studs))) return; if (!(await confirmBox(t('إرسال درجات ' + E(s.name) + ' · ' + E(c.name) + ' إلى ', 'Send ' + E(s.name) + ' · ' + E(c.name) + ' to ') + nextUp(c) + t('؟ بعدها لا يمكنك التعديل إلا إذا أُعيدت إليك.', '? You cannot edit afterwards unless it comes back to you.'), t('إرسال', 'Send')))) return;
       await run(() => api('submitMarks', { termId: d.term.id, subjectId: s.id }), t('تم الإرسال', 'Sent')); await load(d.term.id); render(); };
