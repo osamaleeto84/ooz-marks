@@ -139,7 +139,7 @@ function index() {
   d.cwm = new Map((d.cwMarks || []).map(m => [m.studentId + ':' + m.subjectId + ':' + m.item, m]));   // 2.7: coursework tests
   d.rm = new Map((d.remarks || []).map(r => [r.studentId + ':' + r.item, r]));                          // 2.7: behaviour and other remarks
 }
-async function load(termId) { D.data = await api('data', termId ? { termId } : {}); index(); }
+async function load(termId) { D.data = await api('data', termId ? { termId } : {}); D.loadedAt = Date.now(); index(); }
 const ST = () => D.me.settings;
 const stageName = s => ({ kg: 'Early Years', primary: 'Primary', lower: 'Lower Secondary', secondary: 'Secondary' })[s] || s;
 const isAr = c => !!c && c.section === 'ar';
@@ -260,7 +260,8 @@ function navItems() {
 }
 const phoneItems = () => { const it = navItems(); return it.length > 5 ? it.slice(0, 4).concat([['more', 'more', 'المزيد', 'More']]) : it; };
 function go(name, params, push) { if (push !== false && D.view.name) D.stack.push(D.view); D.view = { name, params: params || {} }; render(true); }
-async function tab(name) { D.stack = []; D.view = { name, params: {} }; if (D.data && D.data.term) { try { await load(D.data.term.id); } catch (e) { if (e.silent) return; } } render(true); }
+async function tab(name) { D.stack = []; D.view = { name, params: {} }; // switching tabs reloads everything only when the last load is over a minute old (each load is the whole term's data)
+  if (D.data && D.data.term && Date.now() - (D.loadedAt || 0) > 60000) { try { await load(D.data.term.id); } catch (e) { if (e.silent) return; } } render(true); }
 D.back = () => { const o = $('.ov'); if (o) { o.remove(); return true; } if (D.stack.length) { D.view = D.stack.pop(); render(true); return true; } return false; };
 function shell(title, sub, body, actions) {
   const role = D.me.user.role, items = navItems(), st = D.me.school.status;
