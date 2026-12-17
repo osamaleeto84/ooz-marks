@@ -15,6 +15,14 @@ function fit(g, text, x, y, maxW, size, bold, align) {
   let s = size; g.font = F(s, bold); while (s > 2 && g.measureText(text).width > maxW) { s -= 0.25; g.font = F(s, bold); }
   g.textAlign = align || 'center'; g.fillText(text, x, y);
 }
+/** 3.0.3: words wrapped into lines of a width (right to left), at most n lines; the size shrinks until it fits. */
+function wrap(g, text, maxW, size, n) {
+  const words = String(text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  for (let s = size; s >= 2.6; s -= 0.2) { g.font = F(s, false); const lines = []; let cur = '';
+    for (const w of words) { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width <= maxW || !cur) cur = t; else { lines.push(cur); cur = w; } }
+    if (cur) lines.push(cur); if (lines.length <= n) return { lines, size: s }; }
+  g.font = F(2.6, false); return { lines: [words.join(' ')], size: 2.6 };
+}
 function loadImage(src) { return new Promise(res => { if (!src) return res(null); const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; }); }
 
 function drawPage(g, p, ctx, logo) {
@@ -61,7 +69,8 @@ function drawPage(g, p, ctx, logo) {
   const cols = (CW ? [0.24, 0.13, 0.13, 0.16, 0.17, 0.17] : [0.31, 0.23, 0.23, 0.23]).map(f => f * tw); const colX = []; { let x = tx + tw; for (const w of cols) { x -= w; colX.push(x); } }
   const S = cols.length - 1;   // the student's mark
   const rmks = (p.remarks || []).filter(x => x.text), rmH = rmks.length ? rmks.length * mm(9.5) + mm(4) : 0;
-  const avail = cy + ch - mm(52) - yy - rmH, n = rows.length + 2, rh = Math.min(mm(17), avail / n), hh = Math.min(mm(14), rh * 0.95);
+  const cmTxt = String(p.comment || '').trim(), cmH = cmTxt ? mm(25) : 0;   // 3.0.3: the class teacher's comment
+  const avail = cy + ch - mm(52) - yy - rmH - cmH, n = rows.length + 2, rh = Math.min(mm(17), avail / n), hh = Math.min(mm(14), rh * 0.95);
   const big = Math.min(9, rh / MM * 0.55), small = Math.min(4, rh / MM * 0.3);
   const cell = (i, y0, h, fill) => { g.fillStyle = fill; g.fillRect(colX[i], y0, cols[i], h); g.strokeStyle = '#FFFFFF'; g.lineWidth = mm(0.5); g.strokeRect(colX[i], y0, cols[i], h); };
   // header row
@@ -107,6 +116,13 @@ function drawPage(g, p, ctx, logo) {
     g.fillStyle = mix(C, 0.15); g.fillRect(bx + bw - mm(34), yy, mm(34), bh); g.fillStyle = '#FFFFFF'; fit(g, x.name, bx + bw - mm(17), yy + bh / 2, mm(31), 3.6, true);
     g.fillStyle = '#F3F6FB'; g.fillRect(bx, yy, bw - mm(34), bh); g.strokeStyle = dark(C, 0.2); g.lineWidth = mm(0.35); g.strokeRect(bx, yy, bw, bh);
     g.fillStyle = '#1F2A44'; fit(g, digits(x.text), bx + bw - mm(37), yy + bh / 2, bw - mm(40), 3.8, false, 'right'); yy += bh + mm(1.5); }
+  // 3.0.3: the class teacher's comment: a label above and the text (up to 3 lines) in a box
+  if (cmTxt) { const bw = tw, bx = tx, lh = mm(7), bh = mm(16);
+    yy += mm(1.5); g.fillStyle = mix(C, 0.15); g.fillRect(bx + bw - mm(46), yy, mm(46), lh); g.fillStyle = '#FFFFFF'; fit(g, 'تعليق مربي الفصل', bx + bw - mm(23), yy + lh / 2, mm(43), 3.6, true);
+    yy += lh; g.fillStyle = '#F3F6FB'; g.fillRect(bx, yy, bw, bh); g.strokeStyle = dark(C, 0.2); g.lineWidth = mm(0.35); g.strokeRect(bx, yy, bw, bh);
+    const wr = wrap(g, cmTxt.replace(/[0-9]/g, d => AR[+d]), bw - mm(8), 3.8, 3), gap = Math.min(mm(5), bh / (wr.lines.length + 0.6));
+    g.fillStyle = '#1F2A44'; g.font = F(wr.size, false); g.textAlign = 'right';
+    wr.lines.forEach((l, i) => g.fillText(l, bx + bw - mm(4), yy + bh / 2 + (i - (wr.lines.length - 1) / 2) * gap)); yy += bh + mm(1.5); }
   // signatures: label boxes with an empty box beside each (signed by hand)
   const sy = cy + ch - mm(22), signs = ar.signs.length ? ar.signs : ['مشرف الصف', 'مدير المرحلة', 'مدير المدرسة'], sw = iw / signs.length, sh = mm(8);
   signs.forEach((s, i) => { const x0 = ix + iw - sw * (i + 1); const lw = sw * 0.45;

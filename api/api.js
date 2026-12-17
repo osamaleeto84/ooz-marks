@@ -33,6 +33,17 @@ const DEFAULTS = {
     { id: 'att', name: 'المواظبة', nameEn: 'Attendance', on: false, phrases: ['منتظم', 'غياب قليل', 'كثير الغياب'], phrasesEn: ['Regular', 'Some absence', 'Often absent'], note: false, sheet: true, result: true },
     { id: 'notes', name: 'ملاحظات المعلم', nameEn: 'Teacher’s notes', on: false, phrases: [], phrasesEn: [], note: true, sheet: false, result: true },
   ],
+  // 3.0.3: the class teacher's comment in the Arabic section: off, optional (default) or required before approval
+  arComments: 'optional',
+  commentBankAr: [
+    'مجتهد ومنضبط، نتمنى له دوام التفوق.',
+    'أداؤه جيد ويتحسن باستمرار، نشجعه على المزيد.',
+    'يشارك بفاعلية في الفصل ويتعاون مع زملائه.',
+    'يحتاج إلى مزيد من التركيز والمراجعة المنتظمة في المنزل.',
+    'ننصح بمتابعة واجباته اليومية لرفع مستواه.',
+    'مجتهدة ومنضبطة، نتمنى لها دوام التفوق.',
+    'أداؤها جيد ويتحسن باستمرار، نشجعها على المزيد.',
+  ],
   commentBank: [
     'Excellent effort and focus this term; keep up the outstanding work.',
     'Shows steady progress and a positive attitude towards learning.',
@@ -154,6 +165,8 @@ function cleanSettings(b, old) {
     if (x.basmala != null) a.basmala = !!x.basmala;
     s.ar = a;
   }
+  if (['off', 'optional', 'required'].includes(b.arComments)) s.arComments = b.arComments;
+  if (Array.isArray(b.commentBankAr)) s.commentBankAr = b.commentBankAr.slice(0, 200).map(x => str(x, 400)).filter(Boolean);
   if (Array.isArray(b.commentBank)) s.commentBank = b.commentBank.slice(0, 200).map(x => str(x, 400)).filter(Boolean);
   return s;
 }
@@ -748,7 +761,7 @@ const OPS = {
     const t = await termOf(ctx, b.termId), c = await classOf(ctx, b.classId);
     if (c.class_teacher_id !== ctx.user.id) throw new Fail(403, 'not_yours');
     if (!open(await unitOf('class', t.id, c.id))) throw new Fail(409, 'submitted');
-    if (c.section !== 'ar') {
+    if (c.section !== 'ar' || settingsOf(ctx.school).arComments === 'required') {
       const m = await one(`SELECT count(*)::int AS n FROM students s WHERE s.class_id=$1 AND NOT EXISTS (SELECT 1 FROM comments x WHERE x.term_id=$2 AND x.student_id=s.id AND btrim(x.text) <> '')`, [c.id, t.id]);
       if (m.n) throw new Fail(409, 'missing', String(m.n));
     }
