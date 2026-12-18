@@ -587,7 +587,9 @@ function markDialog(s, sb) {
     '<div class="acts"><button class="btn g" data-x>' + t('إلغاء', 'Cancel') + '</button><button class="btn" data-ok>' + t('حفظ', 'Save') + '</button></div>', (o, close) => {
     let abs = !!m.abs; $('#ma', o).onclick = () => { abs = !abs; $('#ma', o).classList.toggle('on', abs); $('#mv', o).disabled = abs; };
     $('[data-x]', o).onclick = close;
-    $('[data-ok]', o).onclick = async () => { await run(() => api('saveMarks', { termId: d.term.id, subjectId: sb.id, entries: [{ studentId: s.id, value: word ? null : $('#mv', o).value, grade: word ? $('#mv', o).value : null, abs }] })); close(); await load(d.term.id); render(); };
+    // one mark saved: keep it here instead of reloading the whole term from the database (each reload is the whole term's data)
+    $('[data-ok]', o).onclick = async () => { const raw = String($('#mv', o).value).trim(); await run(() => api('saveMarks', { termId: d.term.id, subjectId: sb.id, entries: [{ studentId: s.id, value: word ? null : $('#mv', o).value, grade: word ? $('#mv', o).value : null, abs }] }));
+      d.mk.set(s.id + ':' + sb.id, { studentId: s.id, subjectId: sb.id, value: abs || word || raw === '' ? null : Number(raw.replace(',', '.')), grade: word && !abs ? raw || null : null, abs }); close(); render(); };
   });
 }
 async function exportMarks(c) {

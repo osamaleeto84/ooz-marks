@@ -130,8 +130,12 @@ root.OozExtrasInit = function (X) {
       $('[data-ok]', o).onclick = async () => {
         const entries = []; for (const inp of $$('[data-di]', o)) { const raw = inp.value.trim(); const a = ABS.test(raw); const n = raw === '' || a ? null : Number(raw.replace(',', '.'));
           if (!a && raw !== '' && (!isFinite(n) || n < 0 || n > +inp.dataset.max)) return toast(errText({ code: 'range' }) + ' (' + raw + ')', true); entries.push({ studentId: st.id, item: inp.dataset.di, value: n, abs: a }); }
+        const raw = String($('#mv', o).value).trim();
         await run(async () => { await api('saveCw', { termId: d.term.id, subjectId: sb.id, entries }); await api('saveMarks', { termId: d.term.id, subjectId: sb.id, entries: [{ studentId: st.id, value: $('#mv', o).value, abs }] }); });
-        close(); await load(d.term.id); render(); };
+        // keep what was saved here instead of reloading the whole term from the database
+        entries.forEach(e => d.cwm.set(e.studentId + ':' + sb.id + ':' + e.item, { studentId: e.studentId, subjectId: sb.id, item: e.item, value: e.abs ? null : e.value, abs: e.abs }));
+        d.mk.set(st.id + ':' + sb.id, { studentId: st.id, subjectId: sb.id, value: abs || raw === '' ? null : Number(raw.replace(',', '.')), abs });
+        close(); render(); };
     });
   }
 
