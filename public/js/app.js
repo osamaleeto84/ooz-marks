@@ -140,6 +140,17 @@ function index() {
   d.rm = new Map((d.remarks || []).map(r => [r.studentId + ':' + r.item, r]));                          // 2.7: behaviour and other remarks
 }
 async function load(termId) { D.data = await api('data', termId ? { termId } : {}); D.loadedAt = Date.now(); index(); }
+// After a save that writes no marks, read the term again without its marks (most of the data): the marks kept here are already up to date,
+// because every screen that saves a mark keeps it here. A tab switch more than a minute later still reads everything.
+async function refresh() {
+  const o = D.data; if (!o || !o.term) return load();
+  const n = await api('data', { termId: o.term.id, light: true });
+  if (!n.term || n.term.id !== o.term.id) { D.data = n; D.loadedAt = Date.now(); index(); return; }
+  const st = new Set(n.students.map(s => s.id)), sb = new Set(n.subjects.map(s => s.id));
+  n.marks = [...o.mk.values()].filter(m => st.has(m.studentId) && sb.has(m.subjectId));
+  n.cwMarks = [...(o.cwm || new Map()).values()].filter(m => st.has(m.studentId) && sb.has(m.subjectId));
+  D.data = n; index();
+}
 const ST = () => D.me.settings;
 const stageName = s => ({ kg: 'Early Years', primary: 'Primary', lower: 'Lower Secondary', secondary: 'Secondary' })[s] || s;
 const isAr = c => !!c && c.section === 'ar';
@@ -233,7 +244,7 @@ function bindClassBar(m, c) {
   const b = $('#sendcls', m); if (!b) return;
   b.onclick = async () => { if (!(await confirmBox(t('إرسال تعليقات وسلوك ', 'Send the comments and remarks of ') + '<span class="en">' + E(c.name) + '</span>' + t(' إلى ', ' to ') + nextUp(c) + t('؟ بعدها لا يمكنك التعديل إلا إذا أُعيدت إليك.', '? You cannot edit afterwards unless they come back to you.'), t('إرسال', 'Send')))) return;
     if (D.leaving) await D.leaving();
-    await run(() => api('submitClass', { termId: D.data.term.id, classId: c.id }), t('تم الإرسال', 'Sent')); await load(D.data.term.id); render(); };
+    await run(() => api('submitClass', { termId: D.data.term.id, classId: c.id }), t('تم الإرسال', 'Sent')); await refresh(); render(); };
 }
 const DIRS = () => { const a = (ST().ar && ST().ar.stages) || {}; return [
   ['', '— لا —', '— none —'],
@@ -371,7 +382,7 @@ SCREENS.classes = async p => {
     $('#addc', m).onclick = () => classDialog(null);
     if (c) { $('#edc', m).onclick = () => classDialog(c); $('#adds', m).onclick = () => subjectDialog(c, null); $$('[data-s]', m).forEach(b => b.onclick = () => subjectDialog(c, d.subjects.find(s => s.id === +b.dataset.s)));
       const cp = $('#cps', m); if (cp) cp.onclick = () => dialog('<h2>' + t('نسخ المواد إلى ', 'Copy subjects to ') + E(c.name) + '</h2><div class="f"><label for="from">' + t('من فصل', 'From class') + '</label>' + classSelect('from', null, x => x.id !== c.id).replace('class="inp"', 'class="inp" style="width:100%"') + '</div><p class="mu" style="margin:0">' + t('تُنسخ المواد غير الموجودة فقط، بدون المعلمين.', 'Only missing subjects are copied, without teachers.') + '</p><div class="acts"><button class="btn g" data-x>' + t('إلغاء', 'Cancel') + '</button><button class="btn" data-ok>' + t('نسخ', 'Copy') + '</button></div>', (o, close) => {
-        $('[data-x]', o).onclick = close; $('[data-ok]', o).onclick = async () => { const r = await run(() => api('copySubjects', { fromId: +$('#from', o).value, toId: c.id })); close(); toast(t('أُضيفت ' + r.added + ' مواد', r.added + ' subjects added')); await load(D.data.term.id); render(); }; }); }
+        $('[data-x]', o).onclick = close; $('[data-ok]', o).onclick = async () => { const r = await run(() => api('copySubjects', { fromId: +$('#from', o).value, toId: c.id })); close(); toast(t('أُضيفت ' + r.added + ' مواد', r.added + ' subjects added')); await refresh(); render(); }; }); }
   } };
 };
 const teacherOptions = sel => '<option value="">' + t('— بلا —', '— none —') + '</option>' + D.data.users.filter(u => (u.role === 'teacher' || u.role === 'admin') && u.active).map(u => '<option value="' + u.id + '"' + (u.id === sel ? ' selected' : '') + '>' + E(u.name) + '</option>').join('');
@@ -388,9 +399,9 @@ function classDialog(c) {
     $$('[data-sec]', o).forEach(b => b.onclick = () => { section = b.dataset.sec; sec(); }); sec();
     $$('[data-k]', o).forEach(b => b.onclick = () => { stage = b.dataset.k; $$('[data-k]', o).forEach(x => x.classList.toggle('on', x === b)); });
     $('[data-x]', o).onclick = close;
-    $('[data-ok]', o).onclick = async () => { const r = await run(() => api('saveClass', { id: c && c.id, name: $('#cn', o).value, stage, section, classTeacherId: +$('#ct', o).value || null, sort: +$('#cs', o).value })); close(); D.lastClass = r.id; await load(D.data.term.id); D.view.params = { classId: r.id }; render(); };
+    $('[data-ok]', o).onclick = async () => { const r = await run(() => api('saveClass', { id: c && c.id, name: $('#cn', o).value, stage, section, classTeacherId: +$('#ct', o).value || null, sort: +$('#cs', o).value })); close(); D.lastClass = r.id; await refresh(); D.view.params = { classId: r.id }; render(); };
     const pf = $('[data-prof]', o); if (pf) pf.onclick = () => { close(); go('profile', { studentId: s.id }); };
-    const del = $('[data-del]', o); if (del) del.onclick = async () => { close(); if (!(await confirmBox(t('حذف «' + E(c.name) + '» بطلابه ومواده ودرجاته؟ لا يمكن التراجع.', 'Delete “' + E(c.name) + '” with its students, subjects and marks? This cannot be undone.'), t('حذف', 'Delete'), true))) return; await run(() => api('deleteClass', { id: c.id })); await load(D.data.term.id); D.view.params = {}; render(); };
+    const del = $('[data-del]', o); if (del) del.onclick = async () => { close(); if (!(await confirmBox(t('حذف «' + E(c.name) + '» بطلابه ومواده ودرجاته؟ لا يمكن التراجع.', 'Delete “' + E(c.name) + '” with its students, subjects and marks? This cannot be undone.'), t('حذف', 'Delete'), true))) return; await run(() => api('deleteClass', { id: c.id })); await refresh(); D.view.params = {}; render(); };
   });
 }
 function subjectDialog(c, s) {
@@ -411,8 +422,8 @@ function subjectDialog(c, s) {
     // the pass mark follows half the full mark until it is typed
     let touched = !!s; $('#sm', o).oninput = () => { touched = true; }; $('#sx', o).oninput = () => { if (!touched) $('#sm', o).value = Math.round(+$('#sx', o).value / 2 * 2) / 2 || ''; };
     $('[data-ok]', o).onclick = async () => { const r = await run(() => api('saveSubject', { id: s && s.id, classId: c.id, kind, name: $('#sn', o).value, max: $('#sx', o).value, min: $('#sm', o).value, teacherId: +$('#st', o).value || null, counted: $('#sc', o).checked, sort: +$('#so', o).value, cw: cwb.get(), cwAll: cwb.all() })); close();
-      if (r && r.others) toast(t('طُبّقت أعمال السنة على ' + r.others + ' فصول أخرى', 'Coursework applied to ' + r.others + ' other classes')); await load(D.data.term.id); render(); };
-    const del = $('[data-del]', o); if (del) del.onclick = async () => { close(); if (!(await confirmBox(t('حذف مادة «' + E(s.name) + '» ودرجاتها؟', 'Delete “' + E(s.name) + '” and its marks?'), t('حذف', 'Delete'), true))) return; await run(() => api('deleteSubject', { id: s.id })); await load(D.data.term.id); render(); };
+      if (r && r.others) toast(t('طُبّقت أعمال السنة على ' + r.others + ' فصول أخرى', 'Coursework applied to ' + r.others + ' other classes')); await refresh(); render(); };
+    const del = $('[data-del]', o); if (del) del.onclick = async () => { close(); if (!(await confirmBox(t('حذف مادة «' + E(s.name) + '» ودرجاتها؟', 'Delete “' + E(s.name) + '” and its marks?'), t('حذف', 'Delete'), true))) return; await run(() => api('deleteSubject', { id: s.id })); await refresh(); render(); };
   });
 }
 
@@ -454,7 +465,7 @@ function userDialog(u) {
         for (const x of $$('[data-sub]', o)) { const s = d.subjects.find(z => z.id === +x.dataset.sub), want = x.checked; if (want && s.teacherId !== uid) await run(() => api('saveSubject', Object.assign({}, s, { teacherId: uid }))); else if (!want && s.teacherId === uid) await run(() => api('saveSubject', Object.assign({}, s, { teacherId: null }))); }
         for (const x of $$('[data-ct]', o)) { const c = d.cls.get(+x.dataset.ct); if (x.checked && c.classTeacherId !== uid) await run(() => api('saveClass', Object.assign({}, c, { classTeacherId: uid }))); else if (!x.checked && c.classTeacherId === uid) await run(() => api('saveClass', Object.assign({}, c, { classTeacherId: null }))); }
       }
-      close(); await load(D.data.term.id); render();
+      close(); await refresh(); render();
       if (r.password) showPassword2(r.user, r.password);
     };
     const rs = $('[data-reset]', o); if (rs) rs.onclick = async () => { if (!(await confirmBox(t('إنشاء كلمة مرور جديدة لـ ', 'Create a new password for ') + E(u.name) + '?'))) return; const r = await run(() => api('resetPassword', { id: u.id })); close(); showPassword2(u, r.password); };
@@ -486,7 +497,7 @@ SCREENS.students = async p => {
     const ad = $('#adds', m); if (ad) ad.onclick = () => studentDialog(c, null);
     $$('[data-st]', m).forEach(b => b.onclick = () => studentDialog(c, d.stu.get(+b.dataset.st)));
     $('#tpl', m).onclick = template; $('#upl', m).onclick = importFile;
-    const go = $('#impgo', m); if (go) go.onclick = async () => { const r = await run(() => api('importStudents', { rows: D.imp.ok })); if (r.errors && r.errors.length) { toast(t('لم يُحفظ شيء: في الملف أخطاء', 'Nothing saved: the file has errors'), true); return; } D.imp = null; toast(t('أُضيف ', 'Added ') + r.added + t(' طالباً', ' students')); await load(D.data.term.id); render(); };
+    const go = $('#impgo', m); if (go) go.onclick = async () => { const r = await run(() => api('importStudents', { rows: D.imp.ok })); if (r.errors && r.errors.length) { toast(t('لم يُحفظ شيء: في الملف أخطاء', 'Nothing saved: the file has errors'), true); return; } D.imp = null; toast(t('أُضيف ', 'Added ') + r.added + t(' طالباً', ' students')); await refresh(); render(); };
     const ix = $('#impx', m); if (ix) ix.onclick = () => { D.imp = null; render(); };
     const dc = $('#delcls', m); if (dc) dc.onclick = () => bulkDelete(c, list.length);
     const da = $('#delall', m); if (da) da.onclick = () => bulkDelete(null, d.students.length);
@@ -505,7 +516,7 @@ function bulkDelete(c, n) {
     $('[data-x]', o).onclick = close;
     ok.onclick = async () => { if (ok.disabled) return; close();
       const r = await run(() => api('deleteStudents', c ? { classId: c.id } : { all: true }));
-      toast(t('حُذف ', 'Deleted ') + ((r && r.deleted) || 0) + t(' طالباً', ' students')); await load(D.data.term.id); render(); };
+      toast(t('حُذف ', 'Deleted ') + ((r && r.deleted) || 0) + t(' طالباً', ' students')); await refresh(); render(); };
   });
 }
 function studentDialog(c, s) {
@@ -517,8 +528,8 @@ function studentDialog(c, s) {
     '<div class="acts">' + (s ? '<button class="btn d" data-del>' + ic('trash', 's') + t('حذف', 'Delete') + '</button>' : '') + '<span class="grow"></span><button class="btn g" data-x>' + t('إلغاء', 'Cancel') + '</button><button class="btn" data-ok>' + t('حفظ', 'Save') + '</button></div>', (o, close) => {
     $('[data-x]', o).onclick = close;
     $('[data-ok]', o).onclick = async () => { const cid = +$('#sc', o).value; const ex = cid === c.id ? $$('[data-ex]', o).filter(x => x.checked).map(x => +x.dataset.ex) : [];
-      await run(() => api('saveStudent', { id: s && s.id, classId: cid, name: $('#sn', o).value, number: $('#sr', o).value, phone: $('#sph', o).value, exempt: ex, sort: s ? s.sort : 0 })); close(); await load(D.data.term.id); render(); };
-    const del = $('[data-del]', o); if (del) del.onclick = async () => { close(); if (!(await confirmBox(t('حذف ', 'Delete ') + E(s.name) + t(' ودرجاته؟', ' and their marks?'), t('حذف', 'Delete'), true))) return; await run(() => api('deleteStudent', { id: s.id })); await load(D.data.term.id); render(); };
+      await run(() => api('saveStudent', { id: s && s.id, classId: cid, name: $('#sn', o).value, number: $('#sr', o).value, phone: $('#sph', o).value, exempt: ex, sort: s ? s.sort : 0 })); close(); await refresh(); render(); };
+    const del = $('[data-del]', o); if (del) del.onclick = async () => { close(); if (!(await confirmBox(t('حذف ', 'Delete ') + E(s.name) + t(' ودرجاته؟', ' and their marks?'), t('حذف', 'Delete'), true))) return; await run(() => api('deleteStudent', { id: s.id })); await refresh(); render(); };
   });
 }
 const HEAD = ['Full name', 'Class', 'Student number', 'Exempt subjects (comma separated)', 'Parent WhatsApp (with country code)'];
@@ -653,18 +664,20 @@ SCREENS.review = async p => {
   return { title: t('المراجعة والاعتماد', 'Review & approve'), sub: t('المعتمد فقط يظهر في حساب الطباعة', 'Only approved results reach the printing account'), body, bind(m) {
     $('#cls', m).onchange = e => { D.lastClass = +e.target.value; D.view.params = { classId: +e.target.value }; render(); };
     $$('[data-st]', m).forEach(b => b.onclick = () => { D.view.params = { classId: c.id, studentId: +b.dataset.st }; render(); });
-    const re = async () => { await load(d.term.id); render(); };
+    const re = async () => { await refresh(); render(); };
+    // approvals are kept here as the server reports them, without reading the term again
+    const approved = r => { (r && r.ids || []).forEach(id => { d.ap.add(id); d.pr.add(id); }); d.approvals = [...d.ap]; d.printable = [...d.pr]; };
     const unitAct = async (kind, id, action, to) => { let note = ''; if (action === 'return') { note = await askText(t('إعادة إلى ', 'Return to ') + to, t('ملاحظتك', 'Your note')); if (!note) return; }
       await run(() => api('review', { termId: d.term.id, kind, id, action, note }), action === 'approve' ? t('اعتُمدت وأُرسلت للمدير', 'Approved on to the principal') : t('أُعيدت مع ملاحظتك', 'Returned with your note')); };
     $$('[data-ua]', m).forEach(b => b.onclick = async () => { await unitAct(b.dataset.uk, +b.dataset.ui, b.dataset.ua, b.dataset.to); re(); });
     const ua = $('#uall', m); if (ua) ua.onclick = async () => { if (!(await confirmBox(t('اعتماد ' + mineU.length + ' وإرسالها للمدير؟', 'Approve ' + mineU.length + ' on to the principal?')))) return; for (const u of mineU) await run(() => api('review', { termId: d.term.id, kind: u.kind, id: u.id, action: 'approve' })); toast(t('تم', 'Done')); re(); };
-    const aa = $('#apall', m); if (aa) aa.onclick = async () => { const warn = ready.filter(s => info(s).w.length); if (!(await confirmBox(t('اعتماد ' + ready.length + ' طالباً من ' + E(c.name) + '؟', 'Approve ' + ready.length + ' students in ' + E(c.name) + '?') + (warn.length ? '<br><b style="color:var(--red)">' + t(warn.length + ' منهم عليهم تنبيه في التعليق.', warn.length + ' of them have a comment warning.') + '</b>' : '')))) return; await run(() => api('approve', { termId: d.term.id, studentIds: ready.map(s => s.id) }), t('تم الاعتماد', 'Approved')); re(); };
+    const aa = $('#apall', m); if (aa) aa.onclick = async () => { const warn = ready.filter(s => info(s).w.length); if (!(await confirmBox(t('اعتماد ' + ready.length + ' طالباً من ' + E(c.name) + '؟', 'Approve ' + ready.length + ' students in ' + E(c.name) + '?') + (warn.length ? '<br><b style="color:var(--red)">' + t(warn.length + ' منهم عليهم تنبيه في التعليق.', warn.length + ' of them have a comment warning.') + '</b>' : '')))) return; await run(() => api('approve', { termId: d.term.id, studentIds: ready.map(s => s.id) }), t('تم الاعتماد', 'Approved')).then(approved); render(); };
     if (!sel) return;
-    const a1 = $('#ap1', m); if (a1) a1.onclick = async () => { if (info(sel).w.length && !(await confirmBox(t('على التعليق تنبيه. اعتماد على أي حال؟', 'The comment has a warning. Approve anyway?')))) return; await run(() => api('approve', { termId: d.term.id, studentIds: [sel.id] }), t('تم الاعتماد', 'Approved')); const nx = studs.find(s => !d.ap.has(s.id) && s.id !== sel.id); D.view.params = { classId: c.id, studentId: nx ? nx.id : sel.id }; re(); };
+    const a1 = $('#ap1', m); if (a1) a1.onclick = async () => { if (info(sel).w.length && !(await confirmBox(t('على التعليق تنبيه. اعتماد على أي حال؟', 'The comment has a warning. Approve anyway?')))) return; approved(await run(() => api('approve', { termId: d.term.id, studentIds: [sel.id] }), t('تم الاعتماد', 'Approved'))); const nx = studs.find(s => !d.ap.has(s.id) && s.id !== sel.id); D.view.params = { classId: c.id, studentId: nx ? nx.id : sel.id }; render(); };
     const er = $('#edrm', m); if (er) er.onclick = () => { D.lastRm = c.id; tab('remarks'); };
-    const un = $('#unap', m); if (un) un.onclick = async () => { await run(() => api('unapprove', { termId: d.term.id, studentIds: [sel.id] })); re(); };
+    const un = $('#unap', m); if (un) un.onclick = async () => { await run(() => api('unapprove', { termId: d.term.id, studentIds: [sel.id] })); d.ap.delete(sel.id); d.pr.delete(sel.id); d.approvals = [...d.ap]; d.printable = [...d.pr]; render(); };
     const rt = $('#ret', m); if (rt) rt.onclick = async () => { const note = await askText(t('إرجاع لمربي الفصل', 'Return to the class teacher'), t('ملاحظتك للمعلم', 'Your note to the teacher')); if (!note) return; await run(() => api('returnComment', { termId: d.term.id, studentId: sel.id, note }), t('أُرجع للمعلم', 'Returned')); re(); };
-    const ec = $('#edcm', m); if (ec) ec.onclick = async () => { const v = await askText(t('تعديل التعليق', 'Edit comment'), sel.name, (d.cm.get(sel.id) || {}).text); if (v == null) return; await run(() => api('saveComment', { termId: d.term.id, studentId: sel.id, text: v })); re(); };
+    const ec = $('#edcm', m); if (ec) ec.onclick = async () => { const v = await askText(t('تعديل التعليق', 'Edit comment'), sel.name, (d.cm.get(sel.id) || {}).text); if (v == null) return; await run(() => api('saveComment', { termId: d.term.id, studentId: sel.id, text: v })); d.cm.set(sel.id, Object.assign({ studentId: sel.id, returned: '' }, d.cm.get(sel.id), { text: v })); render(); };
   } };
 };
 
@@ -890,7 +903,7 @@ SCREENS.entry = async p => {
     $$('[data-mark]', m).forEach(inp => { inp.oninput = inp.onchange = () => { paint(); queue(+inp.dataset.mark); }; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); queue(+inp.dataset.mark); clearTimeout(timer); flush().then(() => savedFlash(inp)); const all = $$('[data-mark]:not([disabled])', m), i = all.indexOf(inp); if (all[i + 1]) all[i + 1].focus(); else inp.blur(); } }; });
     $$('[data-abs]', m).forEach(b => b.onclick = () => { const id = +b.dataset.abs, on = !b.classList.contains('on'); b.classList.toggle('on', on); const inp = $('[data-mark="' + id + '"]', m); inp.disabled = on; if (on) inp.value = ''; paint(); queue(id); });
     const sb = $('#send', m); if (sb) sb.onclick = async () => { clearTimeout(timer); await run(() => flush()); if (!(await W3().preSend(s, c, studs))) return; if (!(await confirmBox(t('إرسال درجات ' + E(s.name) + ' · ' + E(c.name) + ' إلى ', 'Send ' + E(s.name) + ' · ' + E(c.name) + ' to ') + nextUp(c) + t('؟ بعدها لا يمكنك التعديل إلا إذا أُعيدت إليك.', '? You cannot edit afterwards unless it comes back to you.'), t('إرسال', 'Send')))) return;
-      await run(() => api('submitMarks', { termId: d.term.id, subjectId: s.id }), t('تم الإرسال', 'Sent')); await load(d.term.id); render(); };
+      await run(() => api('submitMarks', { termId: d.term.id, subjectId: s.id }), t('تم الإرسال', 'Sent')); await refresh(); render(); };
     D.leaving = () => { clearTimeout(timer); return flush(); };
     paint();
   } };
@@ -925,7 +938,7 @@ SCREENS.comments = async p => {
     $('#who', m).onchange = async e => { await saveIt(); nav(+e.target.value); };
     const cl = $('#cls', m); if (cl) cl.onchange = async () => { await saveIt(); D.view.params = { classId: +cl.value, i: 0 }; render(); };
     $$('[data-bank]', m).forEach(b => b.onclick = () => { const x = bank[+b.dataset.bank].replace(/\b(he|she)\b/gi, w => w); ta.value = (ta.value.trim() ? ta.value.trim() + ' ' : '') + x; paint(); ta.focus(); });
-    const sv = $('#sv', m); if (sv) sv.onclick = async () => { await saveIt(); toast(t('تم الحفظ', 'Saved')); if (idx < studs.length - 1) nav(idx + 1); else { await load(d.term.id); render(); } };
+    const sv = $('#sv', m); if (sv) sv.onclick = async () => { await saveIt(); toast(t('تم الحفظ', 'Saved')); if (idx < studs.length - 1) nav(idx + 1); else render(); };
     D.leaving = saveIt;
   } };
 };
