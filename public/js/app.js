@@ -1,7 +1,7 @@
 /* Ooz Marks — students' results: principal dashboard, teachers' marks, class teachers' comments, review, approval, printing. */
 (function () {
 'use strict';
-const VERSION = '3.0.3';
+const VERSION = '3.0.4';
 const API_DEFAULT = 'https://ooz-marks.vercel.app';
 const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -163,6 +163,7 @@ const V = () => D._v29 || (D._v29 = OozV29Init({ D, t, E, ic, api, run, toast, $
 const W3 = () => D._v30 || (D._v30 = OozV30Init({ D, t, E, ic, api, run, toast, $, $$, dialog, render, load, ST, isAr, stageOf, confirmBox, tab, go, N: window.N, nameOf, termLabel, fileSafe, result, reloadMe, classSelect, isSys: () => isSys(), isPrincipal: () => isPrincipal(), reviewer: () => reviewer(), covers: c => covers(c), busy, errText, V: () => V() }));
 D.preSend = (s, c, studs) => W3().preSend(s, c, studs);
 const XT = () => D._xt || (D._xt = OozExtrasInit({ D, t, E, ic, api, run, toast, $, $$, dialog, render, load, ST, isAr, stageOf, confirmBox, errText, tab, classSelect, perm: { classWriter: c => classWriter(c), reviewer: () => reviewer(), isPrincipal: () => isPrincipal(), classBar: (c, w) => classBar(c, w), bindClassBar: (m, c) => bindClassBar(m, c) } }));
+// 3.0.4: analysis — «تحصيل مادة»: one subject's achievement in each class and stage, PDF / Excel per subject
 // 3.0.3: comments in the Arabic section (the principal chooses: off / optional / required)
 const arCm = () => ST().arComments || 'optional';
 const cmOn = c => !isAr(c) || arCm() !== 'off', cmReq = c => !isAr(c) || arCm() === 'required';

@@ -261,8 +261,70 @@ function tabClassSubject(A, P) {
   return h;
 }
 
+/* ---------- tab: achievement of one subject — each class, each stage, the school (3.0.4) ---------- */
+function subjStats(g) {
+  const ent = (r, y) => ({ v: y.v, got: y.v / 100 * (+r.s.max || 0), max: +r.s.max || 0, s: r.s, ok: !y.x.fid.has(r.s.id) });
+  const rows = g.per.map(p => { const r = { p, c: p.c, s: p.s, n: p.vals.length, ach: p.avg, pass: p.pass, absent: p.absent, fail: p.vals.filter(y => y.x.fid.has(p.s.id)).length };
+    const es = p.vals.map(y => ent(r, y)), vs = p.vals.map(y => y.v); r.ret = yieldOf(es); r.hi = vs.length ? Math.max(...vs) : null; r.lo = vs.length ? Math.min(...vs) : null; r.es = es; return r; })
+    .sort((a, b) => (b.ach == null ? -1 : b.ach) - (a.ach == null ? -1 : a.ach));
+  const st = new Map(); rows.forEach(r => { const k = (r.c.section || 'en') + ':' + r.c.stage; if (!st.has(k)) st.set(k, { label: stageOf(r.c), rs: [] }); st.get(k).rs.push(r); });
+  const stages = [...st.values()].map(x => { const es = x.rs.flatMap(r => r.es); return { label: x.label, classes: x.rs.map(r => r.c.name), n: es.length, ach: rate(es), ret: yieldOf(es), pass: es.length ? es.filter(e => e.ok).length / es.length * 100 : null, fail: x.rs.reduce((a, r) => a + r.fail, 0) }; })
+    .sort((a, b) => (b.ach == null ? -1 : b.ach) - (a.ach == null ? -1 : a.ach));
+  const all = rows.flatMap(r => r.es);
+  return { name: g.name, rows, stages, ach: rate(all), ret: yieldOf(all), pass: all.length ? all.filter(e => e.ok).length / all.length * 100 : null, n: all.length, fail: rows.reduce((a, r) => a + r.fail, 0) };
+}
+const SA_HEAD = () => [t('الفصل', 'Class'), t('المعلم', 'Teacher'), t('الطلاب', 'Students'), t('نسبة التحصيل', 'Rate'), t('عائد التحصيل', 'Yield'), t('النجاح', 'Pass'), t('الراسبون', 'Failing'), t('أعلى', 'High'), t('أدنى', 'Low')];
+const saRow = r => [r.c.name, r.s.teacherId ? nameOf(r.s.teacherId) : '—', r.n, pc(r.ach), pc(r.ret), pc(r.pass), r.fail, pc(r.hi), pc(r.lo)];
+const SA_SHEAD = () => [t('المرحلة', 'Stage'), t('الفصول', 'Classes'), t('الدرجات', 'Marks'), t('نسبة التحصيل', 'Rate'), t('عائد التحصيل', 'Yield'), t('النجاح', 'Pass'), t('الراسبون', 'Failing')];
+const saSRow = x => [x.label, x.classes.join('، '), x.n, pc(x.ach), pc(x.ret), pc(x.pass), x.fail];
+function saBars(X, light) { return C.bars(X.rows.filter(r => r.ach != null).map(r => ({ label: r.c.name, sub: r.s.teacherId ? nameOf(r.s.teacherId) : t('بلا معلم', 'No teacher'), value: r1(r.ach), color: levelColor(r.ach) })), Object.assign(light ? { light: true } : {}, { avg: X.ach == null ? null : r1(X.ach), avgLabel: t('المدرسة', 'School'), label: X.name })); }
+/** What the PDF holds for one subject. */
+function saPdf(X) {
+  PDF.push({ k: 'title', title: t('نسبة تحصيل مادة ', 'Achievement in ') + X.name });
+  PDF.push({ k: 'kpis', items: [[t('نسبة التحصيل', 'Achievement rate'), pc(X.ach)], [t('عائد التحصيل', 'Achievement yield'), pc(X.ret)], [t('نسبة النجاح', 'Pass rate'), pc(X.pass)], [t('الراسبون', 'Failing'), String(X.fail)]] });
+  if (X.rows.some(r => r.ach != null)) addChart(X.name + ' · ' + t('نسبة التحصيل في كل فصل', 'achievement in each class'), saBars(X, true));
+  addTable(t('كل فصل', 'Each class'), SA_HEAD(), X.rows.map(saRow));
+  if (X.stages.length > 1) addTable(t('كل مرحلة', 'Each stage'), SA_SHEAD(), X.stages.map(saSRow));
+}
+function subjGroups(A) { return [...A.subjects.values()].filter(g => g.n).sort((a, b) => a.name.localeCompare(b.name)); }
+function tabSubjectAch(A) {
+  const groups = subjGroups(A);
+  if (!groups.length) return card(t('تحصيل مادة', 'Subject achievement'), empty());
+  const on = groups.find(g => key(g.name) === D.an.sach) || groups[0]; D.an.sach = key(on.name); D.an.sachName = on.name;
+  const X = subjStats(on);
+  saPdf(X);
+  let h = chips('sach', groups.map(g => [key(g.name), g.name]), key(on.name));
+  h += '<div class="kpis">' + kpi(t('نسبة تحصيل ', 'Achievement in ') + E(on.name), pc(X.ach), X.rows.length + ' ' + t('فصل', 'classes') + ' · ' + X.n + ' ' + t('طالباً', 'students')) +
+    kpi(t('عائد التحصيل', 'Achievement yield'), pc(X.ret), t('مجموع الدرجات ÷ مجموع الدرجات الكاملة', 'marks got ÷ all full marks'), '', 'green') +
+    kpi(t('نسبة النجاح', 'Pass rate'), pc(X.pass), t('درجة النجاح لكل فصل كما حُددت', 'Each class\'s own pass mark')) +
+    kpi(t('الراسبون', 'Failing'), String(X.fail), X.rows.filter(r => r.fail).map(r => E(r.c.name) + ' (' + r.fail + ')').join(' · ') || t('لا أحد', 'None'), '', 'red') + '</div>';
+  const nm = r => '<b>' + E(r.c.name) + '</b><br><small class="mu">' + (r.s.teacherId ? E(nameOf(r.s.teacherId)) : t('بلا معلم', 'No teacher')) + '</small>';
+  h += '<div class="anrow">' + card(E(on.name) + ' · ' + t('نسبة التحصيل في كل فصل', 'achievement in each class'), X.rows.some(r => r.ach != null) ? saBars(X) : empty(), t('نسبة التحصيل = متوسط الطلاب ÷ الدرجة الكاملة · الخط المتقطّع تحصيل المادة في المدرسة', 'Rate = students\' average ÷ full mark · dashed line: the subject in the school')) +
+    card(t('ترتيب الفصول في المادة', 'Classes in the subject'), '<div class="tw"><table class="rank"><thead><tr><th>' + t('الفصل', 'Class') + '</th><th>' + t('النسبة', 'Rate') + '</th><th>' + t('النجاح', 'Pass') + '</th></tr></thead><tbody>' +
+      X.rows.map(r => '<tr data-goc2="' + r.c.id + '" data-gos="' + r.s.id + '" style="cursor:pointer"><td>' + nm(r) + '</td><td class="en" style="white-space:nowrap;color:' + levelColor(r.ach) + '"><b>' + pc(r.ach) + '</b></td><td class="en" style="white-space:nowrap">' + pc(r.pass) + '</td></tr>').join('') + '</tbody></table></div>', t('اضغط فصلاً لتفاصيل المادة فيه', 'Tap a class for the subject in it')) + '</div>';
+  const tbl = (head, rows) => '<div class="tw"><table class="rank"><thead><tr>' + head.map(x => '<th>' + x + '</th>').join('') + '</tr></thead><tbody>' + rows.map(r => '<tr>' + r.map((c, i) => '<td' + (i > 1 ? ' class="en" style="white-space:nowrap"' : '') + '>' + E(String(c)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
+  h += card(t('تفاصيل المادة في كل فصل', 'The subject in each class'), tbl(SA_HEAD(), X.rows.map(saRow)), t('عائد التحصيل = مجموع درجات الطلاب ÷ مجموع الدرجات الكاملة', 'Yield = all marks got ÷ all full marks'));
+  if (X.stages.length > 1) h += card(t('المادة في كل مرحلة', 'The subject in each stage'), tbl(SA_SHEAD(), X.stages.map(saSRow)));
+  h += '<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" id="saP">' + ic('print', 's') + t('PDF لهذه المادة', 'PDF of this subject') + '</button><button class="btn sm" id="saAllP">' + ic('print', 's') + t('PDF لكل المواد (كل مادة في صفحة)', 'PDF of all subjects (one per page)') + '</button><button class="btn g sm" id="saX">' + ic('down', 's') + t('Excel لكل المواد (كل مادة في ورقة)', 'Excel of all subjects (one sheet each)') + '</button></div>';
+  return h;
+}
+async function saAllPdf(A) { PDF = []; subjGroups(A).forEach((g, i) => { if (i) PDF.push({ k: 'break' }); saPdf(subjStats(g)); }); await pdf(t('نسبة تحصيل المواد', 'Subject achievement')); }
+async function saExcel(A) {
+  const XL = window.XLSX, wb = XL.utils.book_new(), term = D.data.term ? termLabel(D.data.term) : '', R = v => v == null ? '' : r1(v), used = new Set();
+  const sheet = (name, rows, w) => { let n = String(name).replace(/[\[\]:*?\/\\]/g, ' ').trim().slice(0, 28) || 'Sheet', b = n, i = 2; while (used.has(n.toLowerCase())) n = b.slice(0, 26) + ' ' + i++; used.add(n.toLowerCase()); const ws = XL.utils.aoa_to_sheet(rows); ws['!cols'] = w.map(x => ({ wch: x })); XL.utils.book_append_sheet(wb, ws, n); };
+  const all = subjGroups(A).map(subjStats);
+  sheet(t('كل المواد', 'All subjects'), [[t('المادة', 'Subject'), t('الفصول', 'Classes'), t('الدرجات', 'Marks'), t('نسبة التحصيل %', 'Achievement rate %'), t('عائد التحصيل %', 'Achievement yield %'), t('النجاح %', 'Pass %'), t('الراسبون', 'Failing')]]
+    .concat(all.slice().sort((a, b) => (b.ach || 0) - (a.ach || 0)).map(X => [X.name, X.rows.length, X.n, R(X.ach), R(X.ret), R(X.pass), X.fail])), [26, 9, 9, 18, 18, 9, 9]);
+  for (const X of all) sheet(X.name, [[t('نسبة تحصيل مادة ', 'Achievement in ') + X.name], [t('نسبة التحصيل %', 'Achievement rate %'), R(X.ach), t('عائد التحصيل %', 'Achievement yield %'), R(X.ret), t('النجاح %', 'Pass %'), R(X.pass), t('الراسبون', 'Failing'), X.fail], [],
+    [t('الفصل', 'Class'), t('المرحلة', 'Stage'), t('المعلم', 'Teacher'), t('الطلاب', 'Students'), t('نسبة التحصيل %', 'Achievement rate %'), t('عائد التحصيل %', 'Achievement yield %'), t('النجاح %', 'Pass %'), t('الراسبون', 'Failing'), t('غائب', 'Absent'), t('أعلى %', 'Highest %'), t('أدنى %', 'Lowest %')]]
+    .concat(X.rows.map(r => [r.c.name, stageOf(r.c), r.s.teacherId ? nameOf(r.s.teacherId) : '', r.n, R(r.ach), R(r.ret), R(r.pass), r.fail, r.absent, R(r.hi), R(r.lo)]),
+      X.stages.length > 1 ? [[], [t('المرحلة', 'Stage'), t('الفصول', 'Classes'), t('الدرجات', 'Marks'), t('نسبة التحصيل %', 'Achievement rate %'), t('عائد التحصيل %', 'Achievement yield %'), t('النجاح %', 'Pass %'), t('الراسبون', 'Failing')]].concat(X.stages.map(x => [x.label, x.classes.join(', '), x.n, R(x.ach), R(x.ret), R(x.pass), x.fail])) : []), [22, 22, 22, 9, 16, 16, 9, 9, 8, 10, 10]);
+  await N.saveFile({ name: 'Ooz-Marks-subject-achievement-' + fileSafe(term || 'term') + '.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: XL.write(wb, { type: 'base64', bookType: 'xlsx' }) });
+  toast(t('تم حفظ الملف', 'File saved'));
+}
+
 /* ---------- the screen ---------- */
-const TABS = [['classes', 'الفصول', 'Classes'], ['ach', 'نسبة التحصيل', 'Achievement'], ['subjects', 'المواد', 'Subjects'], ['student', 'الطالب', 'Student'], ['cs', 'مادة في فصل', 'Subject in a class']];
+const TABS = [['classes', 'الفصول', 'Classes'], ['ach', 'نسبة التحصيل', 'Achievement'], ['sach', 'تحصيل مادة', 'Subject achievement'], ['subjects', 'المواد', 'Subjects'], ['student', 'الطالب', 'Student'], ['cs', 'مادة في فصل', 'Subject in a class']];
 const screen = async function (p) {
   D.an = D.an || { tab: 'classes', sec: 'all' }; if (p && p.tab) D.an.tab = p.tab; if (p && p.cls) { D.an.cls = p.cls; D.an.tab = 'cs'; }
   const secs = [...new Set(D.data.classes.map(c => c.section || 'en'))], sec = secs.length > 1 ? D.an.sec : 'all';
@@ -271,7 +333,7 @@ const screen = async function (p) {
   const head = '<div class="row anbar"><nav class="seg" aria-label="' + t('أنواع التحليل', 'Analysis') + '">' + TABS.map(([k, a, e]) => '<button class="' + (D.an.tab === k ? 'on' : '') + '" data-ant="' + k + '">' + t(a, e) + '</button>').join('') + '</nav><span class="grow"></span>' +
     (secs.length > 1 ? chips('sec', [['all', t('كل الأقسام', 'All sections')], ['en', t('الإنجليزي', 'English')], ['ar', t('العربي', 'Arabic')]], sec) : '') +
     '<button class="btn g sm" id="anX">' + ic('down', 's') + 'Excel</button><button class="btn sm" id="anP">' + ic('print', 's') + t('تصدير PDF', 'Export PDF') + '</button></div>';
-  const body = head + (D.an.tab === 'ach' ? tabAchieve(A) : D.an.tab === 'subjects' ? tabSubjects(A, P) : D.an.tab === 'student' ? tabStudent(A, P) : D.an.tab === 'cs' ? tabClassSubject(A, P) : tabClasses(A, P, sec));
+  const body = head + (D.an.tab === 'ach' ? tabAchieve(A) : D.an.tab === 'sach' ? tabSubjectAch(A) : D.an.tab === 'subjects' ? tabSubjects(A, P) : D.an.tab === 'student' ? tabStudent(A, P) : D.an.tab === 'cs' ? tabClassSubject(A, P) : tabClasses(A, P, sec));
   const tabName = t(TABS.find(x => x[0] === D.an.tab)[1], TABS.find(x => x[0] === D.an.tab)[2]);
   return { title: t('تحليل النتيجة', 'Result analysis'), sub: tabName + (D.data.term ? ' · ' + E(termLabel(D.data.term)) : '') + (P ? ' · ' + t('مقارنةً بـ ', 'compared with ') + E(termLabel(P.term)) : ''), body,
     bind(m) {
@@ -284,8 +346,14 @@ const screen = async function (p) {
       $$('[data-csub]', m).forEach(b => b.onclick = () => { D.an.csub = +b.dataset.csub; re(); });
       $$('[data-goc]', m).forEach(b => b.onclick = () => { D.an.cls = +b.dataset.goc; D.an.csub = null; D.an.tab = 'cs'; re(); });
       const s = $('#anStu', m); if (s) s.onchange = () => { D.an.stu = +s.value; re(); };
-      $('#anX', m).onclick = () => run(() => excel(A));
-      $('#anP', m).onclick = () => run(() => pdf(tabName));
+      $$('[data-sach]', m).forEach(b => b.onclick = () => { D.an.sach = b.dataset.sach; re(); });
+      $$('[data-goc2]', m).forEach(b => b.onclick = () => { D.an.cls = +b.dataset.goc2; D.an.csub = +b.dataset.gos; D.an.tab = 'cs'; re(); });
+      const sub = D.an.tab === 'sach' && D.an.sachName ? ' · ' + D.an.sachName : '';
+      $('#anX', m).onclick = () => run(() => D.an.tab === 'sach' ? saExcel(A) : excel(A));
+      $('#anP', m).onclick = () => run(() => pdf(tabName + sub));
+      const sp = $('#saP', m); if (sp) sp.onclick = () => run(() => pdf(tabName + sub));
+      const sa = $('#saAllP', m); if (sa) sa.onclick = () => run(async () => { const keep = PDF; try { await saAllPdf(A); } finally { PDF = keep; } });
+      const sx = $('#saX', m); if (sx) sx.onclick = () => run(() => saExcel(A));
       motion(m);
     } };
 };
@@ -333,6 +401,8 @@ async function pdf(tabName) {
   const X0 = rtl ? Wp - M : M, sign = rtl ? -1 : 1;
   fresh();
   for (const b of PDF) {
+    if (b.k === 'break') { fresh(); continue; }
+    if (b.k === 'title') { need(70); g.fillStyle = '#2F7A47'; g.font = '700 32px A, S, sans-serif'; g.textAlign = rtl ? 'right' : 'left'; g.fillText(b.title, X0, y + 34); y += 64; continue; }
     if (b.k === 'kpis') { need(130); const w = (Wp - 2 * M - 3 * 18) / 4;
       b.items.forEach(([l, v], i) => { const x = rtl ? Wp - M - (i + 1) * w - i * 18 : M + i * (w + 18); g.fillStyle = '#F6ECDD'; g.fillRect(x, y, w, 110);
         g.textAlign = rtl ? 'right' : 'left'; const tx = rtl ? x + w - 16 : x + 16; g.fillStyle = '#6B6055'; g.font = '700 18px A, S, sans-serif'; g.fillText(l.slice(0, 34), tx, y + 32);
