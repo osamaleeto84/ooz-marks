@@ -124,7 +124,9 @@ root.OozV29Init = function (X) {
   const textOf = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
   async function saveBackup(silent) {
     const x = await api('backup'), stamp = new Date().toISOString().slice(0, 10);
-    const r = await N.saveFile({ name: 'Ooz-Marks-backup-' + D.me.school.code + '-' + stamp + '.json', mime: 'application/json', base64: b64of(JSON.stringify(x)) });
+    // 3.0.5: the Android app saves only PDF, Excel and .oozschool files, so there the backup (the same JSON) is named .oozschool
+    const android = !!window.OozNative && window.OozDesktopHost !== 'windows';
+    const r = await N.saveFile({ name: 'Ooz-Marks-backup-' + D.me.school.code + '-' + stamp + (android ? '.oozschool' : '.json'), mime: android ? 'application/octet-stream' : 'application/json', base64: b64of(JSON.stringify(x)) });
     if (r && !silent) toast(t('تم حفظ النسخة الاحتياطية', 'Backup saved'));
     return r;
   }
@@ -139,14 +141,15 @@ root.OozV29Init = function (X) {
     s.onclick = () => run(() => saveBackup());
     $('#bkXl', m).onclick = () => run(() => excelAll());
     $('#bkLoad', m).onclick = async () => {
-      let f; try { f = await N.pickFile('.json'); } catch (e) { return toast(t('تعذّر فتح الملف', 'Could not open the file'), true); } if (!f) return;
+      let f; try { f = await N.pickFile('.json,.oozschool'); } catch (e) { return toast(t('تعذّر فتح الملف', 'Could not open the file'), true); } if (!f) return;
       let x; try { x = JSON.parse(textOf(f.base64)); } catch (e) { x = null; }
       if (!x || x.app !== 'Ooz Marks' || x.kind !== 'backup') return toast(t('هذا ليس ملف نسخة احتياطية من Ooz Marks', 'This is not an Ooz Marks backup'), true);
       const info = '<b>' + E((x.school && x.school.name) || '') + '</b> · <span class="en">' + E(day(x.at)) + '</span><br>' + x.classes.length + ' ' + t('فصل', 'classes') + ' · ' + (x.students || []).length + ' ' + t('طالب', 'students') + ' · ' + (x.marks || []).length + ' ' + t('درجة', 'marks') + ' · ' + x.terms.length + ' ' + t('فصل دراسي', 'terms');
       if (!(await confirmBox(t('ستُستبدل كل بيانات المدرسة الحالية بما في هذه النسخة:', 'All of the school’s current data will be replaced by this backup:') + '<br><br>' + info + '<br><br>' +
         t('قبل الاستعادة يحفظ التطبيق نسخة من البيانات الحالية تلقائياً. ستُسجّل خروج كل الحسابات الأخرى.', 'Before restoring, the app saves a copy of the current data. Every other account is signed out.'), t('استعادة', 'Restore'), true))) return;
+      let kept = true; try { kept = !!(await saveBackup(true)); } catch (e) { kept = false; }
+      if (!kept && !(await confirmBox(t('لم تُحفظ نسخة من البيانات الحالية قبل الاستعادة. هل تستمر في الاستعادة؟', 'No copy of the current data was saved before restoring. Restore anyway?'), t('استعادة', 'Restore'), true))) return;
       await run(async () => {
-        await saveBackup(true);
         const r = await api('restore', { data: x, confirm: 'RESTORE' });
         await reloadMe(); await load(); return r;
       }, t('تمت الاستعادة', 'Restored'));
@@ -158,7 +161,7 @@ root.OozV29Init = function (X) {
   const verifyUrl = code => D.cfg.api.replace(/\/+$/, '') + '/verify.html?c=' + code;
   function matrix(text) { const q = root.qrcode(0, 'M'); q.addData(text); q.make(); const n = q.getModuleCount(), m = []; for (let r = 0; r < n; r++) { const row = []; for (let c = 0; c < n; c++) row.push(q.isDark(r, c)); m.push(row); } return m; }
   async function addQr(c, pages) {
-    if (ST().qr === false || !pages.length || window.OOZ_DEMO) return;   // the demo's cards have no code: its data is on the device only
+    if (ST().qr === false || !pages.length || window.OOZ_DEMO || window.OOZ_OFFLINE) return;   // the demo's cards have no code: its data is on the device only
     const items = pages.map(p => ({ studentId: p.student.id, summary: { name: p.student.name, cls: c.name, term: isAr(c) && D.data.term.titleAr ? D.data.term.titleAr : termLabel(D.data.term),
       pct: p.result.total.pct == null ? null : Math.round(p.result.total.pct * 10) / 10, grade: isAr(c) ? (p.result.total.label || '') : (p.result.total.grade || ''),
       rows: p.result.rows.map(r => [r.subject.name, r.abs ? (isAr(c) ? 'غ' : 'Abs') : r.kind === 'grade' ? (r.word || '') : r.value == null ? '' : String(Math.round(r.value * 100) / 100), r.kind === 'grade' ? '' : (isAr(c) ? (r.label || '') : (r.grade || ''))]) } }));

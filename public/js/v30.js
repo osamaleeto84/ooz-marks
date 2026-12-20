@@ -274,7 +274,7 @@ root.OozV30Init = function (X) {
     });
   }
   function printButtons(c, ok) {
-    if (!ok.length || window.OOZ_DEMO) return '';
+    if (!ok.length || window.OOZ_DEMO || window.OOZ_OFFLINE) return '';
     return '<button class="btn g" data-wa30="' + c.id + '" title="WhatsApp">' + ic('chat', 's') + t('واتساب', 'WhatsApp') + '</button><button class="btn g" data-pl30="' + c.id + '">' + ic('key', 's') + t('روابط أولياء الأمور', 'Parents’ links') + '</button>';
   }
   function printBind(m, approved) {
@@ -332,7 +332,7 @@ root.OozV30Init = function (X) {
 
   /* ---------- the administrator's code by e-mail (in "My account" and the settings) ---------- */
   function twofaHtml() {
-    const u = D.me.user; if (!(u.role === 'admin' || (u.scope || {}).principal)) return '';
+    const u = D.me.user; if (!(u.role === 'admin' || (u.scope || {}).principal) || window.OOZ_OFFLINE) return '';   // offline: no e-mail
     return '<section class="c pad col"><h2>' + ic('key') + ' ' + t('رمز إضافي عند الدخول', 'Extra code at sign-in') + '</h2><span class="mu" style="font-size:13px;line-height:1.7">' + t('لأن حسابك يملك صلاحيات كبيرة: بعد كلمة المرور يصلك رمز من 6 أرقام على بريدك، صالح 10 دقائق.', 'Because your account can do a lot: after the password, a 6-digit code comes to your e-mail, valid for 10 minutes.') + '</span>' +
       (u.twofa ? '<div class="note ok">' + ic('check', 's') + t('مفعّل على ', 'On, sent to ') + '<b class="en">' + E(u.email) + '</b></div><button class="btn d sm" id="tfoff" style="align-self:flex-start">' + t('إيقاف', 'Switch off') + '</button>'
         : !D.me.mail ? '<div class="note">' + ic('warn', 's') + t('البريد غير مُعدّ على الخادم بعد (RESEND_API_KEY).', 'E-mail is not set up on the server yet (RESEND_API_KEY).') + '</div>'

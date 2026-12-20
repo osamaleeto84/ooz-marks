@@ -34,5 +34,6 @@ N.saveFile = async o => {
 N.copy = async text => { if (host && window.OozNativeCan && OozNativeCan.copy) return call('copy', { text }); try { await navigator.clipboard.writeText(text); return true; } catch (e) { return false; } };
 N.openUrl = async url => { if (host && window.OozNativeCan && OozNativeCan.openUrl) return call('openUrl', { url }); window.open(url, '_blank', 'noopener'); return true; };
 N.appearance = dark => { if (host && window.OozNativeCan && OozNativeCan.appearance) call('appearance', { dark: !!dark }).catch(() => {}); };
+N.host = (m, p) => host && can[m] ? call(m, p) : Promise.resolve(null);   // Ooz Marks Offline: deviceInfo, autoBackup (Windows)
 window.N = N;
 })();

@@ -65,6 +65,7 @@ async function one(sql, p) { const r = await q(sql, p); return r[0] || null; }
 // with every request it was most of the data the app moved out of the database.
 async function logoOf(sid) { const r = await one('SELECT logo FROM schools WHERE id=$1', [sid]); return (r && r.logo) || ''; }
 function status(s) {
+  if (globalThis.__OOZ_STATUS__) return globalThis.__OOZ_STATUS__(s);   // Ooz Marks Offline: the licence is for the device
   const now = Date.now(), lic = s.license_until ? new Date(s.license_until).getTime() : 0, trial = new Date(s.trial_ends).getTime();
   if (lic > now) return { state: 'licensed', until: s.license_until, daysLeft: Math.ceil((lic - now) / 864e5) };
   if (trial > now) return { state: 'trial', until: s.trial_ends, daysLeft: Math.ceil((trial - now) / 864e5) };
@@ -1132,6 +1133,7 @@ function licenceKey(code, ymd) {
   return ymd + '-' + sig;
 }
 function verifyLicence(code, key) {
+  if (globalThis.__OOZ_LICENCE__) return globalThis.__OOZ_LICENCE__(key);   // Ooz Marks Offline: a key signed for this device
   if (!process.env.LICENCE_SECRET || process.env.LICENCE_SECRET.length < 16) return null;
   const m = /^(\d{8})-([A-Z0-9]{10})$/.exec(String(key || '').trim().toUpperCase());
   if (!m || !H.same(licenceKey(code, m[1]), m[0])) return null;

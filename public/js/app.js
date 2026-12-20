@@ -1,7 +1,7 @@
 /* Ooz Marks — students' results: principal dashboard, teachers' marks, class teachers' comments, review, approval, printing. */
 (function () {
 'use strict';
-const VERSION = '3.0.4';
+const VERSION = '3.0.5';
 const API_DEFAULT = 'https://ooz-marks.vercel.app';
 const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -34,7 +34,9 @@ try { Object.assign(D.cfg, JSON.parse(localStorage.getItem('ooz-marks') || '{}')
 const save = () => { try { localStorage.setItem('ooz-marks', JSON.stringify(D.cfg)); } catch (e) {} };
 /* Opened in a browser from the server's own address (any phone or computer, no app): the API is this same site.
    A school's link carries its code (…/?s=ABC234), so only the user name and password remain to type. */
-const WEB = !window.OozNative && !window.OOZ_DEMO && /^https?:$/.test(location.protocol);
+/* Ooz Marks Offline: the same app, with the server's code and the database inside it (js/offline.js) */
+const OFF = !!window.OOZ_OFFLINE, LOCAL = () => window.OOZ_DEMO || window.OOZ_OFFLINE;
+const WEB = !window.OozNative && !LOCAL() && /^https?:$/.test(location.protocol);
 if (WEB) D.cfg.api = location.origin;
 try { const sc = (new URLSearchParams(location.search).get('s') || '').trim().toUpperCase();
   if (/^[A-Z0-9]{4,12}$/.test(sc)) { if (D.cfg.code && D.cfg.code !== sc) D.cfg.token = ''; D.cfg.code = sc; save(); history.replaceState(null, '', location.pathname); } } catch (e) {}
@@ -60,6 +62,7 @@ const ERR = {
   network: ['تعذّر الاتصال بالخادم. تأكد من الإنترنت', 'Cannot reach the server. Check the internet'], offline: ['أنت غير متصل وهناك تعديلات لم تُرفع بعد. اتصل بالإنترنت أولاً', 'You are offline with changes not uploaded yet. Connect to the internet first'],
   code_wrong: ['الرمز غير صحيح', 'The code is wrong'], code_expired: ['انتهت صلاحية الرمز. سجّل الدخول من جديد', 'The code has expired. Sign in again'], mail_off: ['البريد غير مُعدّ على الخادم', 'E-mail is not set up on the server'], mail_failed: ['تعذّر إرسال البريد', 'Could not send the e-mail'],
   email: ['بريد إلكتروني غير صالح', 'Invalid e-mail address'], year_exists: ['هذا العام موجود بالفعل', 'That year already exists'], server: ['خطأ في الخادم، حاول بعد قليل', 'Server error, try again shortly'],
+  one_school: ['هذا الجهاز عليه مدرسة بالفعل', 'This device already holds a school'],
 };
 const errText = e => { const k = e && (e.code || e.message); const m = ERR[k]; if (m) return t(m[0], m[1]) + (k === 'missing' && e.detail ? ' (' + e.detail + ')' : ''); return String(k || t('حدث خطأ', 'Something went wrong')); };
 let toastT;
@@ -76,8 +79,8 @@ function paintNet() { const el = $('#net'); if (!el) return; const n = queue().l
   el.innerHTML = ic('warn', 's') + (D.offline ? t('غير متصل', 'Offline') : '') + (n ? (D.offline ? ' · ' : '') + n + t(' بانتظار الرفع', ' waiting to upload') : ''); }
 async function send(op, body) {
   let r;
-  if (window.OOZ_DEMO) {   // the demo: the server code runs inside the app
-    const demo = await window.OOZ_DEMO, x = await demo.call(Object.assign({ op }, body || {}, { __owner: undefined }), D.cfg.token, body && body.__owner);
+  if (LOCAL()) {   // the demo and the offline version: the server code runs inside the app
+    const demo = await LOCAL(), x = await demo.call(Object.assign({ op }, body || {}, { __owner: undefined }), D.cfg.token, body && body.__owner);
     r = { status: x.status, ok: x.status < 400, json: async () => x.body || {} };
   } else try { r = await fetch(D.cfg.api.replace(/\/+$/, '') + '/api', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, D.cfg.token ? { Authorization: 'Bearer ' + D.cfg.token } : {}, body && body.__owner ? { 'X-Owner-Key': body.__owner } : {}), body: JSON.stringify(Object.assign({ op }, body || {}, { __owner: undefined })) }); }
   catch (e) { throw Object.assign(new Error('network'), { code: 'network' }); }
@@ -107,15 +110,15 @@ function sync() {
 window.addEventListener('online', () => sync());
 setInterval(() => { if (queue().length && D.cfg.token) sync(); }, 20000);
 async function api(op, body) {
-  const cached = (op === 'data' || op === 'me') && !window.OOZ_DEMO;
-  if (!QUEUED.has(op) && queue().length && !['me', 'data', 'login', 'login2', 'register', 'logout'].includes(op) && !window.OOZ_DEMO) { await sync(); if (queue().length) throw Object.assign(new Error('offline'), { code: 'offline' }); }
+  const cached = (op === 'data' || op === 'me') && !LOCAL();
+  if (!QUEUED.has(op) && queue().length && !['me', 'data', 'login', 'login2', 'register', 'logout'].includes(op) && !LOCAL()) { await sync(); if (queue().length) throw Object.assign(new Error('offline'), { code: 'offline' }); }
   try {
     const j = await send(op, body);
     if (D.offline) { D.offline = false; paintNet(); if (queue().length) sync(); }
     if (cached) { try { localStorage.setItem(cacheKey(op, body), JSON.stringify(j)); } catch (e) {} }
     return j;
   } catch (e) {
-    if (e.code !== 'network' || window.OOZ_DEMO) throw e;
+    if (e.code !== 'network' || LOCAL()) throw e;
     D.offline = true; paintNet();
     if (cached) { const c = localStorage.getItem(cacheKey(op, body)) || (op === 'data' ? localStorage.getItem(cacheKey(op, {})) : null); if (c) return JSON.parse(c); }
     if (QUEUED.has(op)) { const q = queue(); q.push({ op, body, at: Date.now() }); setQueue(q); return { saved: (body.entries || [1]).length, queued: true, ok: true }; }
@@ -163,6 +166,7 @@ const V = () => D._v29 || (D._v29 = OozV29Init({ D, t, E, ic, api, run, toast, $
 const W3 = () => D._v30 || (D._v30 = OozV30Init({ D, t, E, ic, api, run, toast, $, $$, dialog, render, load, ST, isAr, stageOf, confirmBox, tab, go, N: window.N, nameOf, termLabel, fileSafe, result, reloadMe, classSelect, isSys: () => isSys(), isPrincipal: () => isPrincipal(), reviewer: () => reviewer(), covers: c => covers(c), busy, errText, V: () => V() }));
 D.preSend = (s, c, studs) => W3().preSend(s, c, studs);
 const XT = () => D._xt || (D._xt = OozExtrasInit({ D, t, E, ic, api, run, toast, $, $$, dialog, render, load, ST, isAr, stageOf, confirmBox, errText, tab, classSelect, perm: { classWriter: c => classWriter(c), reviewer: () => reviewer(), isPrincipal: () => isPrincipal(), classBar: (c, w) => classBar(c, w), bindClassBar: (m, c) => bindClassBar(m, c) } }));
+// 3.0.5: Android backups saved as .oozschool (the app refused .json), restore goes on if that copy can't be saved
 // 3.0.4: analysis — «تحصيل مادة»: one subject's achievement in each class and stage, PDF / Excel per subject
 // 3.0.3: comments in the Arabic section (the principal chooses: off / optional / required)
 const arCm = () => ST().arComments || 'optional';
@@ -280,7 +284,7 @@ async function tab(name) { D.stack = []; D.view = { name, params: {} }; // switc
 D.back = () => { const o = $('.ov'); if (o) { o.remove(); return true; } if (D.stack.length) { D.view = D.stack.pop(); render(true); return true; } return false; };
 function shell(title, sub, body, actions) {
   const role = D.me.user.role, items = navItems(), st = D.me.school.status;
-  const side = '<aside><div class="brand">' + LOGO(44) + '<b class="ltr">Ooz <span>Marks</span></b></div>' +
+  const side = '<aside><div class="brand">' + LOGO(44) + '<b class="ltr">Ooz <span>Marks</span>' + (OFF ? '<small class="en" style="display:block;font-size:10px;letter-spacing:3px;color:#F5C451;margin-top:2px">OFFLINE</small>' : '') + '</b></div>' +
     items.map(([k, i, a, e]) => '<button class="nav' + (k === D.view.name || (D.view.name === 'entry' && k === 'mine') ? ' on' : '') + '" data-tab="' + k + '">' + ic(i) + '<span>' + t(a, e) + '</span></button>').join('') +
     (st.state !== 'licensed' || st.daysLeft < 30 ? '<div class="lic">' + ic('key', 's') + ' ' + (st.state === 'expired' ? t('انتهت التجربة', 'Trial ended') : st.state === 'trial' ? t('نسخة تجريبية: باقٍ ' + st.daysLeft + ' يوماً', 'Trial: ' + st.daysLeft + ' days left') : t('الترخيص: باقٍ ' + st.daysLeft + ' يوماً', 'Licence: ' + st.daysLeft + ' days left')) + '<span>' + (st.state === 'expired' ? t('النظام للعرض فقط حتى التفعيل', 'View only until activated') : t('بعدها للعرض فقط حتى الترخيص', 'Then view only until licensed')) + '</span></div>' : '') + '</aside>';
   const ph = phoneItems();
@@ -356,13 +360,13 @@ SCREENS.dash = async () => {
     [[t('الطلاب', 'Students'), d.students.length, d.classes.length + ' ' + t('فصل', 'classes')], [t('المعلمون', 'Teachers'), teachers.length, late.length ? new Set(late.map(x => x.s.teacherId)).size + ' ' + t('لم يكملوا', 'not finished') : t('أكملوا الإرسال', 'all sent')],
       [t('الدرجات المُدخلة', 'Marks entered'), (need ? Math.round(done / need * 100) : 0) + '%', done + ' / ' + need], [t('فصول معتمدة', 'Approved classes'), appr, t('من ', 'of ') + d.classes.length]]
       .map(([a, b, c], i) => '<div class="c kpi"><small>' + a + '</small><b' + (i === 2 ? ' style="color:var(--goldd)"' : i === 3 ? ' style="color:var(--green)"' : '') + '>' + b + '</b><span>' + c + '</span></div>').join('') + '</div>' +
-    '<div class="c pad row" style="gap:10px"><span>' + ic('key') + '</span><span class="grow">' + t('رمز المدرسة الذي يكتبه المعلمون عند الدخول:', 'School code teachers enter to sign in:') + '</span><b class="en ltr" style="font-size:22px;letter-spacing:2px;color:var(--goldd)">' + E(code) + '</b><button class="btn g sm" id="cpcode">' + ic('copy', 's') + t('نسخ', 'Copy') + '</button><button class="btn g sm" id="cplink" title="' + t('رابط الدخول من المتصفح', 'Browser sign-in link') + '">' + ic('copy', 's') + t('الرابط', 'Link') + '</button></div>' +
+    (OFF ? '' : '<div class="c pad row" style="gap:10px"><span>' + ic('key') + '</span><span class="grow">' + t('رمز المدرسة الذي يكتبه المعلمون عند الدخول:', 'School code teachers enter to sign in:') + '</span><b class="en ltr" style="font-size:22px;letter-spacing:2px;color:var(--goldd)">' + E(code) + '</b><button class="btn g sm" id="cpcode">' + ic('copy', 's') + t('نسخ', 'Copy') + '</button><button class="btn g sm" id="cplink" title="' + t('رابط الدخول من المتصفح', 'Browser sign-in link') + '">' + ic('copy', 's') + t('الرابط', 'Link') + '</button></div>') +
     '<div class="split"><section class="c pad main"><div class="row" style="margin-bottom:6px"><h2 class="grow">' + t('تقدم الفصول', 'Class progress') + '</h2></div>' +
     (d.classes.length ? '<div class="tw"><table><thead><tr><th>' + t('الفصل', 'Class') + '</th><th>' + t('المرحلة', 'Stage') + '</th><th>' + t('الدرجات', 'Marks') + '</th><th>' + t('التعليقات', 'Comments') + '</th><th>' + t('الحالة', 'Status') + '</th></tr></thead><tbody>' +
       prog.map(([c, p]) => '<tr data-cls="' + c.id + '" style="cursor:pointer"><td class="en"><b>' + E(c.name) + '</b></td><td class="mu en">' + stageOf(c) + '</td><td>' + bar(p.mp) + '</td><td>' + bar(p.cp) + '</td><td><span class="tag ' + STATE[p.state][0] + '">' + t(STATE[p.state][1], STATE[p.state][2]) + '</span></td></tr>').join('') + '</tbody></table></div>' : noClasses()) + '</section>' +
     '<div class="side col"><section class="c pad"><h2>' + t('لم يكملوا الإرسال', 'Not sent yet') + '</h2>' + (late.length ? late.slice(0, 10).map(x => '<div class="row" style="padding:9px 0;border-top:1px solid var(--line)"><span class="grow"><b>' + E(x.teacher || t('بلا معلم', 'No teacher')) + '</b><br><small class="mu en">' + E(x.s.name + ' · ' + (d.cls.get(x.s.classId) || {}).name) + '</small></span><b class="en" style="color:var(--red)">' + x.e.done + '/' + x.e.need + '</b></div>').join('') : '<p class="mu">' + t('لا شيء', 'Nothing') + '</p>') + '</section>' +
     '<section class="c pad"><h2>' + t('تنبيهات', 'Alerts') + '</h2>' + (alerts.length ? alerts.slice(0, 12).map(a => '<div class="row" style="padding:9px 0;border-top:1px solid var(--line);flex-wrap:nowrap;align-items:flex-start"><span style="color:var(--red)">' + ic('warn', 's') + '</span><span style="font-size:14px">' + E(a) + '</span></div>').join('') : '<p class="mu">' + t('لا توجد تنبيهات', 'No alerts') + '</p>') + '</section></div></div>';
-  return { title: t('لوحة التحكم', 'Dashboard'), sub: E(ST().schoolName) + (SC().director && !isPrincipal() ? ' · ' + E(dirLabel(D.me.user)) : ''), body, bind(m) { $$('[data-cls]', m).forEach(r => r.onclick = () => { D.lastClass = +r.dataset.cls; tab('review'); }); $('#cpcode', m).onclick = async () => { await N.copy(code); toast(t('تم النسخ', 'Copied')); }; $('#cplink', m).onclick = async () => { const l = webLink(code), ok = await N.copy(l); toast(ok === false ? l : t('تم نسخ رابط الدخول من المتصفح', 'Browser sign-in link copied')); }; } };
+  return { title: t('لوحة التحكم', 'Dashboard'), sub: E(ST().schoolName) + (SC().director && !isPrincipal() ? ' · ' + E(dirLabel(D.me.user)) : ''), body, bind(m) { $$('[data-cls]', m).forEach(r => r.onclick = () => { D.lastClass = +r.dataset.cls; tab('review'); }); $('#cpcode', m) && ($('#cpcode', m).onclick = async () => { await N.copy(code); toast(t('تم النسخ', 'Copied')); }); $('#cplink', m) && ($('#cplink', m).onclick = async () => { const l = webLink(code), ok = await N.copy(l); toast(ok === false ? l : t('تم نسخ رابط الدخول من المتصفح', 'Browser sign-in link copied')); }); } };
 };
 
 SCREENS.classes = async p => {
@@ -776,12 +780,14 @@ SCREENS.settings = async () => {
     '<div class="f"><label for="bank">' + t('بنك التعليقات (جملة في كل سطر)', 'Comment bank (one sentence per line)') + '</label><textarea id="bank" dir="ltr" rows="7">' + E(st.commentBank.join('\n')) + '</textarea></div>' +
     '<div class="f"><label for="arcm">' + t('تعليق مربي الفصل في القسم العربي', 'Class teacher’s comment in the Arabic section') + '</label><select id="arcm" class="inp">' + [['off', t('غير مفعّل', 'Off')], ['optional', t('اختياري (يظهر في الشهادة إن كُتب)', 'Optional (on the report when written)')], ['required', t('إلزامي قبل الاعتماد', 'Required before approval')]].map(([v, l]) => '<option value="' + v + '"' + ((st.arComments || 'optional') === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
     '<div class="f"><label for="bankar">' + t('بنك التعليقات العربية (جملة في كل سطر)', 'Arabic comment bank (one sentence per line)') + '</label><textarea id="bankar" dir="rtl" rows="6">' + E((st.commentBankAr || []).join('\n')) + '</textarea></div></section>' +
-    V().backupHtml() + '<section class="c pad col"><h2>' + t('بيانات المدرسة لبرامج Ooz', 'School data for the Ooz programs') + '</h2><span class="mu" style="font-size:13px;line-height:1.7">' + t('ملف واحد ينقل الفصول والمواد والمعلمين والطلاب (والنتائج) بين Ooz Marks و Timetable Studio و School Manager. الاستيراد يضيف ويحدّث فقط.', 'One file moves classes, subjects, teachers and students (and results) between Ooz Marks, Timetable Studio and School Manager. Importing only adds and updates.') + '</span><div class="row"><button class="btn" id="suiteOut">' + ic('down', 's') + t('تصدير بيانات المدرسة', 'Export school data') + '</button><button class="btn g" id="suiteIn">' + ic('up', 's') + t('استيراد بيانات المدرسة', 'Import school data') + '</button></div></section>' +
+    V().backupHtml() + (OFF && window.OozLocal && OozLocal.auto ? '<section class="c pad col"><h2>' + t('النسخ التلقائي', 'Automatic backups') + '</h2><span class="mu" style="font-size:13px;line-height:1.7">' + t('يحفظ البرنامج نسخة احتياطية كل يوم في مجلد Backups على هذا الجهاز، ويحتفظ بآخر 30 نسخة. انسخ بعضها على فلاشة من وقت لآخر.', 'The program saves a backup every day in its Backups folder on this computer and keeps the last 30. Copy some to a USB drive now and then.') + '</span><div class="row"><button class="btn g" id="obk">' + ic('list', 's') + t('فتح مجلد النسخ', 'Open the backups folder') + '</button></div></section>' : '') + '<section class="c pad col"><h2>' + t('بيانات المدرسة لبرامج Ooz', 'School data for the Ooz programs') + '</h2><span class="mu" style="font-size:13px;line-height:1.7">' + t('ملف واحد ينقل الفصول والمواد والمعلمين والطلاب (والنتائج) بين Ooz Marks و Timetable Studio و School Manager. الاستيراد يضيف ويحدّث فقط.', 'One file moves classes, subjects, teachers and students (and results) between Ooz Marks, Timetable Studio and School Manager. Importing only adds and updates.') + '</span><div class="row"><button class="btn" id="suiteOut">' + ic('down', 's') + t('تصدير بيانات المدرسة', 'Export school data') + '</button><button class="btn g" id="suiteIn">' + ic('up', 's') + t('استيراد بيانات المدرسة', 'Import school data') + '</button></div></section>' +
     '<section class="c pad col" style="background:var(--side);border-color:var(--side);color:#FBEEE2"><h2 style="color:#F5C451">' + t('الترخيص', 'Licence') + '</h2><span>' + (stt.state === 'licensed' ? t('مفعّل حتى ', 'Active until ') + new Date(stt.until).toLocaleDateString(ar() ? 'ar-EG-u-nu-latn' : 'en-GB') : stt.state === 'trial' ? t('نسخة تجريبية كاملة: باقٍ ' + stt.daysLeft + ' يوماً من 30', 'Full trial: ' + stt.daysLeft + ' of 30 days left') : t('انتهت التجربة: النظام للعرض فقط', 'Trial ended: view only')) + '</span>' +
-    '<span style="color:#D9CFC2;font-size:13px;line-height:1.7">' + t('رمز مدرستك: ', 'Your school code: ') + '<b class="en" style="color:#F5C451">' + E(me.school.code) + '</b>. ' + t('للتفعيل تواصل مع Ooz apps على واتساب ‎+249 91 260 6138‎ وأرسل هذا الرمز.', 'To activate, contact Ooz apps on WhatsApp +249 91 260 6138 with this code.') + '</span>' +
-    '<div class="col" style="gap:6px;padding:10px 12px;border-radius:12px;background:#211F1C"><span style="color:#D9CFC2;font-size:13px">' + t('رابط الدخول من المتصفح (آيفون، ماك، أي جهاز بلا تطبيق):', 'Sign-in link for a browser (iPhone, Mac, any device without the app):') + '</span>' +
-    '<div class="row"><b class="en ltr grow" style="color:#F5C451;font-size:13px;word-break:break-all">' + E(webLink(me.school.code)) + '</b><button class="btn g" id="wlink" style="min-height:36px">' + ic('copy', 's') + t('نسخ', 'Copy') + '</button></div></div>' +
-    '<div class="row"><input class="inp en ltr grow" id="lk" placeholder="20271231-XXXXXXXXXX" style="background:#211F1C;color:#FBEEE2;border-color:#3D3A35"><button class="btn" id="act">' + ic('key', 's') + t('تفعيل', 'Activate') + '</button></div></section>' +
+    (OFF ? '<div class="row" style="gap:10px;flex-wrap:wrap"><span style="color:#D9CFC2;font-size:13px">' + t('رمز هذا الجهاز:', 'This device’s code:') + '</span><b class="en ltr" style="color:#F5C451;font-size:20px;letter-spacing:2px">' + E(window.OozLocal && OozLocal.device) + '</b><button class="btn g" id="devc" style="min-height:36px">' + ic('copy', 's') + t('نسخ', 'Copy') + '</button></div>' +
+      '<span style="color:#D9CFC2;font-size:13px;line-height:1.7">' + t('للتفعيل أرسل رمز الجهاز إلى Ooz apps على واتساب ‎+249 91 260 6138‎، فيصلك مفتاح لهذا الجهاز وحده. البرنامج لا يحتاج الإنترنت.', 'To activate, send this device’s code to Ooz apps on WhatsApp +249 91 260 6138; you get a key for this device only. The program needs no internet.') + '</span>'
+    : '<span style="color:#D9CFC2;font-size:13px;line-height:1.7">' + t('رمز مدرستك: ', 'Your school code: ') + '<b class="en" style="color:#F5C451">' + E(me.school.code) + '</b>. ' + t('للتفعيل تواصل مع Ooz apps على واتساب ‎+249 91 260 6138‎ وأرسل هذا الرمز.', 'To activate, contact Ooz apps on WhatsApp +249 91 260 6138 with this code.') + '</span>') +
+    (OFF ? '' : '<div class="col" style="gap:6px;padding:10px 12px;border-radius:12px;background:#211F1C"><span style="color:#D9CFC2;font-size:13px">' + t('رابط الدخول من المتصفح (آيفون، ماك، أي جهاز بلا تطبيق):', 'Sign-in link for a browser (iPhone, Mac, any device without the app):') + '</span>' +
+    '<div class="row"><b class="en ltr grow" style="color:#F5C451;font-size:13px;word-break:break-all">' + E(webLink(me.school.code)) + '</b><button class="btn g" id="wlink" style="min-height:36px">' + ic('copy', 's') + t('نسخ', 'Copy') + '</button></div></div>') +
+    '<div class="row"><input class="inp en ltr grow" id="lk" placeholder="' + (OFF ? t('ألصق مفتاح التفعيل هنا', 'Paste the activation key here') : '20271231-XXXXXXXXXX') + '" style="background:#211F1C;color:#FBEEE2;border-color:#3D3A35"><button class="btn" id="act">' + ic('key', 's') + t('تفعيل', 'Activate') + '</button></div></section>' +
     '<section class="c pad col"><h2>' + t('حسابي', 'My account') + '</h2><span>' + E(me.user.name) + ' · <span class="en">' + E(me.user.username) + '</span></span><div class="row"><button class="btn g" id="pw">' + ic('key', 's') + t('تغيير كلمة المرور', 'Change password') + '</button><button class="btn g" id="log">' + ic('list', 's') + t('سجل التعديلات', 'Change log') + '</button><button class="btn d" id="out">' + ic('out', 's') + t('خروج', 'Sign out') + '</button></div><span class="mu" style="font-size:12px">Ooz Marks ' + VERSION + ' · ' + t('تصميم م. أسامة أبو الحسن', 'Designed by Eng. Osama Abu Elhassan') + '</span></section>' + W3().twofaHtml() +
     '</div><div class="sticky"><button class="btn" id="saveall" style="width:100%">' + ic('check') + t('حفظ الإعدادات', 'Save settings') + '</button></div>';
   return { title: t('الإعدادات', 'Settings'), sub: t('هوية الشهادة وسلم التقديرات وقواعد الحساب', 'Report identity, grading scale and rules'), body, bind(m) {
@@ -802,6 +808,8 @@ SCREENS.settings = async () => {
     $$('[data-term]', m).forEach(b => b.onclick = () => termDialog(terms.find(x => x.id === +b.dataset.term)));
     $('#addterm', m).onclick = () => termDialog(null);
     $('#suiteOut', m).onclick = () => go('suite', { view: 'export' }); $('#suiteIn', m).onclick = () => go('suite', { view: 'import', fresh: true });
+    const ob = $('#obk', m); if (ob) ob.onclick = () => N.host('openBackups', {});
+    const dc = $('#devc', m); if (dc) dc.onclick = async () => { const ok = await N.copy(OozLocal.device); toast(ok === false ? OozLocal.device : t('تم النسخ', 'Copied')); };
     const wl = $('#wlink', m); if (wl) wl.onclick = async () => { const ok = await N.copy(webLink(D.me.school.code)); toast(ok === false ? webLink(D.me.school.code) : t('تم نسخ الرابط', 'Link copied')); };
     $('#act', m).onclick = async () => { const k = $('#lk', m).value.trim(); if (!k) return; await run(() => api('activate', { key: k }), t('تم التفعيل. شكراً لك', 'Activated. Thank you')); await reloadMe(); render(); };
     $('#pw', m).onclick = () => showPassword(false); $('#out', m).onclick = logout; $('#log', m).onclick = () => tab('log');
@@ -958,11 +966,11 @@ SCREENS.account = async () => {
 };
 
 /* ---------- sign in, register, password, owner tools ---------- */
-function authShell(inner) { $('#app').innerHTML = '<div class="auth"><div class="in"><div class="lg">' + LOGO(110) + '<b class="ltr">Ooz <span>Marks</span></b><small>' + t('نتائج الطلاب وشهاداتهم', 'Students’ results and report cards') + '</small></div>' + inner + '<div class="foot"><div class="row" style="justify-content:center"><button data-l>' + (ar() ? 'English' : 'العربية') + '</button><button data-t>' + (D.cfg.theme === 'dark' ? t('الوضع الفاتح', 'Light mode') : t('الوضع الداكن', 'Dark mode')) + '</button><button data-srv>' + t('الخادم', 'Server') + '</button></div><span data-own>' + t('تصميم م. أسامة أبو الحسن · Ooz apps', 'Designed by Eng. Osama Abu Elhassan · Ooz apps') + '</span></div></div></div>';
+function authShell(inner) { $('#app').innerHTML = '<div class="auth"><div class="in"><div class="lg">' + LOGO(110) + '<b class="ltr">Ooz <span>Marks</span></b>' + (OFF ? '<span class="en" style="font-size:11px;font-weight:700;letter-spacing:3px;color:#F5C451;border:1px solid #F5C451;border-radius:99px;padding:2px 12px;align-self:center">OFFLINE</span>' : '') + '<small>' + t('نتائج الطلاب وشهاداتهم', 'Students’ results and report cards') + '</small></div>' + inner + '<div class="foot"><div class="row" style="justify-content:center"><button data-l>' + (ar() ? 'English' : 'العربية') + '</button><button data-t>' + (D.cfg.theme === 'dark' ? t('الوضع الفاتح', 'Light mode') : t('الوضع الداكن', 'Dark mode')) + '</button><button data-srv>' + t('الخادم', 'Server') + '</button></div><span data-own>' + t('تصميم م. أسامة أبو الحسن · Ooz apps', 'Designed by Eng. Osama Abu Elhassan · Ooz apps') + '</span></div></div></div>';
   $('[data-l]').onclick = () => { D.cfg.lang = ar() ? 'en' : 'ar'; save(); applyLook(); showAuth(D.authTab); };
   $('[data-t]').onclick = () => { D.cfg.theme = D.cfg.theme === 'dark' ? 'light' : 'dark'; save(); applyLook(); showAuth(D.authTab); };
   $('[data-srv]').onclick = () => dialog('<h2>' + t('عنوان الخادم', 'Server address') + '</h2><div class="f"><label for="srv">' + t('يعطيك إياه مزوّد النظام', 'Given by your provider') + '</label><input id="srv" dir="ltr" value="' + E(D.cfg.api) + '"></div><div class="acts"><button class="btn g" data-x>' + t('إلغاء', 'Cancel') + '</button><button class="btn" data-ok>' + t('حفظ', 'Save') + '</button></div>', (o, close) => { $('[data-x]', o).onclick = close; $('[data-ok]', o).onclick = () => { let v = $('#srv', o).value.trim().replace(/\/+$/, ''); if (v && !/^https?:\/\//.test(v)) v = 'https://' + v; D.cfg.api = v || API_DEFAULT; save(); close(); toast(t('تم الحفظ', 'Saved')); }; });
-  if (WEB) $('[data-srv]').hidden = true;
+  if (WEB || OFF) $('[data-srv]').hidden = true;
   let taps = 0, tt; $('[data-own]').onclick = () => { taps++; clearTimeout(tt); tt = setTimeout(() => taps = 0, 2000); if (taps >= 5) { taps = 0; ownerTools(); } };
 }
 /* The demo: one tap signs in as any of the sample accounts. */
@@ -978,11 +986,17 @@ function showDemo() {
 }
 function showAuth(which) {
   if (window.OOZ_DEMO) { if (!window.OozDemo) { authShell('<div class="card"><p class="mu" style="margin:0;text-align:center">' + t('نجهّز المدرسة التجريبية…', 'Preparing the sample school…') + '</p></div>'); window.OOZ_DEMO.then(() => showAuth(which), () => toast(window.OOZ_DEMO_ERROR || 'demo', true)); return; } return showDemo(); }
+  if (OFF) {   // one school on this device: made once, then only signing in (the school code is filled in)
+    if (!window.OozLocal) { authShell('<div class="card"><p class="mu" style="margin:0;text-align:center">' + (window.OOZ_OFFLINE_ERROR ? E(t('تعذّر فتح قاعدة البيانات: ', 'Could not open the database: ') + window.OOZ_OFFLINE_ERROR) : t('نجهّز قاعدة البيانات على هذا الجهاز…', 'Preparing the database on this device…')) + '</p></div>');
+      if (!window.OOZ_OFFLINE_ERROR) window.OOZ_OFFLINE.then(() => showAuth(which), () => showAuth(which)); return; }
+    D.cfg.code = OozLocal.code || ''; which = OozLocal.code ? 'login' : 'reg'; D.authTab = which;
+  }
   D.authTab = which || D.authTab || (D.cfg.code ? 'login' : 'login');
   const L = D.authTab === 'login';
   authShell('<div class="card"><div class="tabs2"><button class="' + (L ? 'on' : '') + '" data-tabx="login">' + t('دخول', 'Sign in') + '</button><button class="' + (L ? '' : 'on') + '" data-tabx="reg">' + t('مدرسة جديدة', 'New school') + '</button></div>' +
     (L ? '<div class="f"><label for="sc">' + t('رمز المدرسة', 'School code') + '</label><input id="sc" dir="ltr" class="en" autocapitalize="characters" maxlength="12" value="' + E(D.cfg.code) + '" placeholder="ABC234" style="letter-spacing:2px;font-weight:700"></div><div class="f"><label for="su">' + t('اسم الدخول', 'Username') + '</label><input id="su" dir="ltr" autocapitalize="off" autocomplete="username" value="' + E(D.cfg.user) + '"></div><div class="f"><label for="sp">' + t('كلمة المرور', 'Password') + '</label><input id="sp" type="password" autocomplete="current-password"></div><button class="btn" id="go" style="min-height:52px;font-size:16px">' + t('دخول', 'Sign in') + '</button>'
       : '<p class="mu" style="margin:0;font-size:13px;line-height:1.7">' + t('أنشئ حساب مدرستك كمدير. تجربة كاملة 30 يوماً، ثم للعرض فقط حتى الترخيص.', 'Create your school as its principal. Full 30-day trial, then view only until licensed.') + '</p><div class="f"><label for="rn">' + t('اسم المدرسة', 'School name') + '</label><input id="rn" dir="ltr" placeholder="Ooz International School"></div><div class="f"><label for="ra">' + t('اسمك', 'Your name') + '</label><input id="ra"></div><div class="f"><label for="ru">' + t('اسم الدخول', 'Username') + '</label><input id="ru" dir="ltr" autocapitalize="off" placeholder="admin"></div><div class="f"><label for="rp">' + t('كلمة المرور (8 أحرف على الأقل)', 'Password (8+ characters)') + '</label><input id="rp" type="password" autocomplete="new-password"></div><button class="btn" id="reg" style="min-height:52px;font-size:16px">' + t('إنشاء المدرسة وبدء التجربة', 'Create school and start the trial') + '</button>') + '</div>');
+  if (OFF) { const tb = $('.tabs2'); tb && tb.remove(); const sc = $('#sc'); if (sc) sc.closest('.f').style.display = 'none'; }
   $$('[data-tabx]').forEach(b => b.onclick = () => showAuth(b.dataset.tabx));
   if (L) { const go = async () => { const code = $('#sc').value.trim().toUpperCase(), user = $('#su').value.trim().toLowerCase();
       let r = await run(() => api('login', { code, username: user, password: $('#sp').value }));
@@ -991,7 +1005,7 @@ function showAuth(which) {
     $('#go').onclick = go; $('#sp').onkeydown = e => { if (e.key === 'Enter') go(); }; }
   else $('#reg').onclick = async () => { const r = await run(() => api('register', { schoolName: $('#rn').value, adminName: $('#ra').value, username: $('#ru').value, password: $('#rp').value }));
     D.cfg.token = r.token; D.cfg.code = r.schoolCode; D.cfg.user = $('#ru').value.trim().toLowerCase(); save(); await start();
-    dialog('<h2>' + t('أهلاً بك في Ooz Marks', 'Welcome to Ooz Marks') + '</h2><p style="margin:0;line-height:1.8">' + t('رمز مدرستك:', 'Your school code:') + ' <b class="en" style="font-size:22px;color:var(--goldd);letter-spacing:2px">' + E(r.schoolCode) + '</b><br>' + t('يكتبه المعلمون عند الدخول. ابدأ بالإعدادات ثم الفصول والمواد ثم المعلمين ثم الطلاب.', 'Teachers type it to sign in. Start with Settings, then Classes, Teachers and Students.') + '</p><div class="acts"><button class="btn" data-x>' + t('ابدأ', 'Start') + '</button></div>', (o, close) => { $('[data-x]', o).onclick = () => { close(); tab('settings'); }; }); };
+    dialog('<h2>' + t('أهلاً بك في Ooz Marks', 'Welcome to Ooz Marks') + '</h2><p style="margin:0;line-height:1.8">' + (OFF ? t('كل البيانات تُحفظ على هذا الجهاز ولا تحتاج الإنترنت. أضف حسابات المعلمين إن أردت، ويدخل كل منهم باسمه وكلمة مروره على هذا الجهاز. ابدأ بالإعدادات ثم الفصول والمواد ثم المعلمين ثم الطلاب، واحفظ نسخة احتياطية من وقت لآخر.', 'All the data is kept on this device, with no internet. Add teachers’ accounts if you like; each signs in on this device with their own name and password. Start with Settings, then Classes, Teachers and Students, and save a backup now and then.') + '<span hidden>' : '') + t('رمز مدرستك:', 'Your school code:') + ' <b class="en" style="font-size:22px;color:var(--goldd);letter-spacing:2px">' + E(r.schoolCode) + '</b><br>' + t('يكتبه المعلمون عند الدخول. ابدأ بالإعدادات ثم الفصول والمواد ثم المعلمين ثم الطلاب.', 'Teachers type it to sign in. Start with Settings, then Classes, Teachers and Students.') + (OFF ? '</span>' : '') + '</p><div class="acts"><button class="btn" data-x>' + t('ابدأ', 'Start') + '</button></div>', (o, close) => { $('[data-x]', o).onclick = () => { close(); tab('settings'); }; }); };
 }
 function showPassword(forced) {
   if (forced && $('.ov #pn')) return;   // already asking (two calls answered must_change)
@@ -1034,6 +1048,17 @@ async function start() {
   if (D.me.user.mustChange) return showPassword(true);
   try { await load(); } catch (e) { if (!e.silent) toast(errText(e), true); return; }
   D.stack = []; D.view = { name: navItems()[0][0], params: {} }; render(true);
+  if (OFF) offlineNudge();
+}
+/* Ooz Marks Offline: everything lives on this device, so the administrator is reminded to keep a backup
+   (on Windows the program also writes one by itself every day). */
+function offlineNudge() {
+  if (!window.OozLocal || OozLocal.auto || !D.me || D.me.user.role !== 'admin' || !(D.data && D.data.classes && D.data.classes.length)) return;
+  const day = new Date().toDateString(); let seen = ''; try { seen = localStorage.getItem('oozmo-nudge') || ''; } catch (e) {}
+  const last = OozLocal.lastBackup(); if (seen === day || Date.now() - last < 7 * 864e5) return;
+  try { localStorage.setItem('oozmo-nudge', day); } catch (e) {}
+  setTimeout(() => toast(last ? t('آخر نسخة احتياطية قبل أكثر من 7 أيام. احفظ نسخة من الإعدادات ← النسخ الاحتياطي', 'Your last backup is over 7 days old. Save one in Settings → Backup')
+    : t('بياناتك على هذا الجهاز فقط. احفظ نسخة احتياطية من الإعدادات ← النسخ الاحتياطي', 'Your data is on this device only. Save a backup in Settings → Backup'), true), 1200);
 }
 // Errors already shown to the person (run() shows a toast) are not unexpected.
 window.addEventListener('unhandledrejection', e => { if (e.reason && e.reason.code) e.preventDefault(); });
