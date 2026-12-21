@@ -360,6 +360,9 @@ const OPS = {
   data: { roles: ROLES, async run(ctx, b) {
     // light: the app already has this term's marks (it keeps each one it saves), so they are not read again: they are most of the data
     const light = !!b.light;
+    // since: only the marks changed after that moment (a minute earlier, so nothing saved meanwhile is missed); stamp: tell the app when this read began
+    const since = light && b.since && !isNaN(Date.parse(b.since)) ? new Date(Date.parse(b.since) - 60000).toISOString() : null;
+    const at = b.stamp || since ? (await one('SELECT now() AS at', [])).at : undefined;
     const t = b.termId ? await termOf(ctx, b.termId) : await currentTerm(ctx.school.id);
     const sid = ctx.school.id, role = ctx.user.role, me = ctx.user.id, all = seesAll(ctx.user) || role === 'print';
     let classes = await q('SELECT * FROM classes WHERE school_id=$1 ORDER BY sort, id', [sid]);
@@ -374,9 +377,9 @@ const OPS = {
     const ids = classes.map(c => c.id);
     const students = await studentsOf(sid, t, ids);
     const stIds = students.map(s => s.id), sbIds = subjects.map(s => s.id);
-    const marks = t && stIds.length && !light ? await q('SELECT student_id, subject_id, value, abs, grade FROM marks WHERE term_id=$1 AND student_id = ANY($2::int[]) AND subject_id = ANY($3::int[])', [t.id, stIds, sbIds]) : [];
+    const marks = t && stIds.length && (!light || since) ? await q('SELECT student_id, subject_id, value, abs, grade FROM marks WHERE term_id=$1 AND student_id = ANY($2::int[]) AND subject_id = ANY($3::int[])' + (since ? ' AND updated_at > $4' : ''), since ? [t.id, stIds, sbIds, since] : [t.id, stIds, sbIds]) : [];
     const cwIds = subjects.filter(s => cwOf(s)).map(s => s.id);
-    const cwMarks = t && stIds.length && cwIds.length && !light ? await q('SELECT student_id, subject_id, item, value, abs FROM cw_marks WHERE term_id=$1 AND student_id = ANY($2::int[]) AND subject_id = ANY($3::int[])', [t.id, stIds, cwIds]) : [];
+    const cwMarks = t && stIds.length && cwIds.length && (!light || since) ? await q('SELECT student_id, subject_id, item, value, abs FROM cw_marks WHERE term_id=$1 AND student_id = ANY($2::int[]) AND subject_id = ANY($3::int[])' + (since ? ' AND updated_at > $4' : ''), since ? [t.id, stIds, cwIds, since] : [t.id, stIds, cwIds]) : [];
     const ctClasses = new Set(classes.filter(c => c.class_teacher_id === me || full.has(c.id)).map(c => c.id));
     const cmIds = students.filter(s => ctClasses.has(s.class_id)).map(s => s.id);
     const comments = t && cmIds.length ? await q('SELECT student_id, text, returned_note FROM comments WHERE term_id=$1 AND student_id = ANY($2::int[])', [t.id, cmIds]) : [];
@@ -392,13 +395,13 @@ const OPS = {
     const inFull = new Set(students.filter(x => full.has(x.class_id)).map(x => x.id));
     const printable = approvals.map(a => a.student_id).filter(id => inFull.has(id));   // what the principal approved, in the classes seen whole
     return {
-      term: termOut(t),
+      term: termOut(t), at, changedOnly: since ? true : undefined,
       classes: classes.map(c => ({ id: c.id, name: c.name, stage: c.stage, section: c.section || 'en', classTeacherId: c.class_teacher_id, sort: c.sort })),
       subjects: subjects.map(s => ({ id: s.id, classId: s.class_id, name: s.name, max: +s.max, min: +s.min, counted: s.counted, kind: s.kind || 'mark', teacherId: s.teacher_id, sort: s.sort, cw: s.cw && s.cw.items ? s.cw : { on: false } })),
       students: students.map(s => ({ id: s.id, classId: s.class_id, name: s.name, number: s.number, exempt: s.exempt || [], sort: s.sort, phone: all || scopeOf(ctx.user).director ? s.phone || '' : undefined })),
-      marks: light ? undefined : marks.map(m => ({ studentId: m.student_id, subjectId: m.subject_id, value: m.value == null ? null : +m.value, abs: m.abs, grade: m.grade || null })),
+      marks: light && !since ? undefined : marks.map(m => ({ studentId: m.student_id, subjectId: m.subject_id, value: m.value == null ? null : +m.value, abs: m.abs, grade: m.grade || null })),
       comments: comments.map(c => ({ studentId: c.student_id, text: c.text, returned: c.returned_note })),
-      cwMarks: light ? undefined : cwMarks.map(m => ({ studentId: m.student_id, subjectId: m.subject_id, item: m.item, value: m.value == null ? null : +m.value, abs: m.abs })),
+      cwMarks: light && !since ? undefined : cwMarks.map(m => ({ studentId: m.student_id, subjectId: m.subject_id, item: m.item, value: m.value == null ? null : +m.value, abs: m.abs })),
       remarks: remarks.map(r => ({ studentId: r.student_id, item: r.item, choice: r.choice, note: r.note })),
       approvals: approvals.map(a => a.student_id), printable,
       submissions: subs.map(s => ({ subjectId: s.subject_id, state: s.state, note: s.note, by: s.by_user, at: s.at })), classReviews: crs.map(r => ({ classId: r.class_id, state: r.state, note: r.note, by: r.by_user, at: r.at })),

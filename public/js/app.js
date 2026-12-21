@@ -142,17 +142,20 @@ function index() {
   d.cwm = new Map((d.cwMarks || []).map(m => [m.studentId + ':' + m.subjectId + ':' + m.item, m]));   // 2.7: coursework tests
   d.rm = new Map((d.remarks || []).map(r => [r.studentId + ':' + r.item, r]));                          // 2.7: behaviour and other remarks
 }
-async function load(termId) { D.data = await api('data', termId ? { termId } : {}); D.loadedAt = Date.now(); index(); }
-// After a save that writes no marks, read the term again without its marks (most of the data): the marks kept here are already up to date,
-// because every screen that saves a mark keeps it here. A tab switch more than a minute later still reads everything.
+async function load(termId) { D.data = await api('data', Object.assign(termId ? { termId } : {}, window.OOZ_OFFLINE ? {} : { stamp: true })); D.loadedAt = Date.now(); index(); }
+// Read the term again without the marks already here (most of the data): every screen that saves a mark keeps it here,
+// and the server sends only the marks changed since the last read (by others too). Used after saves and on a tab switch.
 async function refresh() {
   const o = D.data; if (!o || !o.term) return load();
-  const n = await api('data', { termId: o.term.id, light: true });
+  const n = await api('data', Object.assign({ termId: o.term.id, light: true }, o.at && !window.OOZ_OFFLINE ? { since: o.at } : {}));
   if (!n.term || n.term.id !== o.term.id) { D.data = n; D.loadedAt = Date.now(); index(); return; }
-  const st = new Set(n.students.map(s => s.id)), sb = new Set(n.subjects.map(s => s.id));
-  n.marks = [...o.mk.values()].filter(m => st.has(m.studentId) && sb.has(m.subjectId));
-  n.cwMarks = [...(o.cwm || new Map()).values()].filter(m => st.has(m.studentId) && sb.has(m.subjectId));
-  D.data = n; index();
+  const st = new Set(n.students.map(s => s.id)), sb = new Set(n.subjects.map(s => s.id)), keep = m => st.has(m.studentId) && sb.has(m.subjectId);
+  const mk = new Map(o.mk), cwm = new Map(o.cwm || []);
+  (n.changedOnly ? n.marks || [] : []).forEach(m => mk.set(m.studentId + ':' + m.subjectId, m));
+  (n.changedOnly ? n.cwMarks || [] : []).forEach(m => cwm.set(m.studentId + ':' + m.subjectId + ':' + m.item, m));
+  n.marks = [...mk.values()].filter(keep); n.cwMarks = [...cwm.values()].filter(keep);
+  if (!n.at) n.at = o.at;
+  D.data = n; D.loadedAt = Date.now(); index();
 }
 const ST = () => D.me.settings;
 const stageName = s => ({ kg: 'Early Years', primary: 'Primary', lower: 'Lower Secondary', secondary: 'Secondary' })[s] || s;
@@ -280,8 +283,8 @@ function navItems() {
 }
 const phoneItems = () => { const it = navItems(); return it.length > 5 ? it.slice(0, 4).concat([['more', 'more', 'المزيد', 'More']]) : it; };
 function go(name, params, push) { if (push !== false && D.view.name) D.stack.push(D.view); D.view = { name, params: params || {} }; render(true); }
-async function tab(name) { D.stack = []; D.view = { name, params: {} }; // switching tabs reloads everything only when the last load is over a minute old (each load is the whole term's data)
-  if (D.data && D.data.term && Date.now() - (D.loadedAt || 0) > 60000) { try { await load(D.data.term.id); } catch (e) { if (e.silent) return; } } render(true); }
+async function tab(name) { D.stack = []; D.view = { name, params: {} }; // switching tabs reads the term again only when the last read is over a minute old, and then only the marks changed since
+  if (D.data && D.data.term && Date.now() - (D.loadedAt || 0) > 60000) { try { await refresh(); } catch (e) { if (e.silent) return; } } render(true); }
 D.back = () => { const o = $('.ov'); if (o) { o.remove(); return true; } if (D.stack.length) { D.view = D.stack.pop(); render(true); return true; } return false; };
 function shell(title, sub, body, actions) {
   const role = D.me.user.role, items = navItems(), st = D.me.school.status;
