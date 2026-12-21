@@ -1,7 +1,7 @@
 /* Ooz Marks — students' results: principal dashboard, teachers' marks, class teachers' comments, review, approval, printing. */
 (function () {
 'use strict';
-const VERSION = '3.0.5';
+const VERSION = '3.0.6';
 const API_DEFAULT = 'https://ooz-marks.vercel.app';
 const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -166,6 +166,7 @@ const V = () => D._v29 || (D._v29 = OozV29Init({ D, t, E, ic, api, run, toast, $
 const W3 = () => D._v30 || (D._v30 = OozV30Init({ D, t, E, ic, api, run, toast, $, $$, dialog, render, load, ST, isAr, stageOf, confirmBox, tab, go, N: window.N, nameOf, termLabel, fileSafe, result, reloadMe, classSelect, isSys: () => isSys(), isPrincipal: () => isPrincipal(), reviewer: () => reviewer(), covers: c => covers(c), busy, errText, V: () => V() }));
 D.preSend = (s, c, studs) => W3().preSend(s, c, studs);
 const XT = () => D._xt || (D._xt = OozExtrasInit({ D, t, E, ic, api, run, toast, $, $$, dialog, render, load, ST, isAr, stageOf, confirmBox, errText, tab, classSelect, perm: { classWriter: c => classWriter(c), reviewer: () => reviewer(), isPrincipal: () => isPrincipal(), classBar: (c, w) => classBar(c, w), bindClassBar: (m, c) => bindClassBar(m, c) } }));
+// 3.0.6: the principal writes the comments of a class that has no class teacher (final approval was locked)
 // 3.0.5: Android backups saved as .oozschool (the app refused .json), restore goes on if that copy can't be saved
 // 3.0.4: analysis — «تحصيل مادة»: one subject's achievement in each class and stage, PDF / Excel per subject
 // 3.0.3: comments in the Arabic section (the principal chooses: off / optional / required)
@@ -663,7 +664,9 @@ SCREENS.review = async p => {
       (i.cm.returned ? '<div class="note">' + ic('chat', 's') + t('أُرجع للمعلم: ', 'Returned to the teacher: ') + E(i.cm.returned) + '</div>' : '') +
       i.w.map(w => '<div class="note bad">' + ic('warn', 's') + '<span>' + E(warnText(w)) + '</span></div>').join('') + '</div>') +
       '<div class="row">' + (ap ? '<span class="tag ok" style="min-height:36px">' + ic('check', 's') + t('معتمد ويظهر في الطباعة', 'Approved: ready to print') + '</span><span class="grow"></span>' + (chief ? '<button class="btn g" id="unap">' + ic('undo', 's') + t('إلغاء الاعتماد', 'Undo approval') + '</button>' : '')
-        : (!cmOn(c) || !holds(crow, c) ? '' : '<button class="btn g" id="ret">' + ic('chat', 's') + t('إرجاع مع ملاحظة', 'Return with a note') + '</button><button class="btn g" id="edcm">' + ic('edit', 's') + t('تعديل التعليق', 'Edit comment') + '</button>') + '<span class="grow"></span>' + (chief ? '<button class="btn" id="ap1"' + (i.ready ? '' : ' disabled') + '>' + ic('check', 's') + t('اعتماد نهائي لـ ', 'Final approval: ') + E(sel.name.split(' ')[0]) + '</button>' : '<span class="mu" style="font-size:13px">' + t('الاعتماد النهائي للشهادات عند المدير', 'The principal gives the final approval') + '</span>')) + '</div>'; }
+        : (!cmOn(c) ? '' : (holds(crow, c) ? '<button class="btn g" id="ret">' + ic('chat', 's') + t('إرجاع مع ملاحظة', 'Return with a note') + '</button>' : '') +
+          // 3.0.6: a class with no class teacher — the principal writes its comments here (the server already allowed it)
+          (holds(crow, c) || (!c.classTeacherId && chief) ? '<button class="btn g" id="edcm">' + ic('edit', 's') + ((i.cm.text || '').trim() ? t('تعديل التعليق', 'Edit comment') : t('كتابة التعليق', 'Write the comment')) + '</button>' : '')) + '<span class="grow"></span>' + (chief ? '<button class="btn" id="ap1"' + (i.ready ? '' : ' disabled') + '>' + ic('check', 's') + t('اعتماد نهائي لـ ', 'Final approval: ') + E(sel.name.split(' ')[0]) + '</button>' : '<span class="mu" style="font-size:13px">' + t('الاعتماد النهائي للشهادات عند المدير', 'The principal gives the final approval') + '</span>')) + '</div>'; }
   const body = '<div class="row">' + classSelect('cls', c.id) + '<span class="tag" style="min-height:32px">' + studs.filter(s => d.ap.has(s.id)).length + ' / ' + studs.length + ' ' + t('معتمد', 'approved') + '</span><span class="grow"></span>' + (chief ? '<button class="btn" id="apall"' + (ready.length ? '' : ' disabled') + '>' + ic('lock', 's') + t('اعتماد نهائي للجاهزين (' + ready.length + ')', 'Final approval of ready (' + ready.length + ')') + '</button>' : '') + '</div>' + unitsHtml +
     (studs.length ? '<div class="split"><section class="c pad side"><div class="list">' + studs.map(s => '<button class="li' + (sel && s.id === sel.id ? ' on' : '') + '" data-st="' + s.id + '"><span class="mid"><b class="en ltr">' + E(s.name) + '</b></span>' + tagOf(s) + '</button>').join('') + '</div></section><section class="c pad main col">' + det + '</section></div>' : '<div class="empty">' + t('لا يوجد طلاب', 'No students') + '</div>');
   return { title: t('المراجعة والاعتماد', 'Review & approve'), sub: t('المعتمد فقط يظهر في حساب الطباعة', 'Only approved results reach the printing account'), body, bind(m) {
