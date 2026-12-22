@@ -60,6 +60,7 @@ function result(st, Y, stId) {
     }
     rows.push(out);
   }
+  if (S.totalRound) got = Math.round(got + 1e-9);   // 3.0.7
   const pct = max ? K.roundPct(S, got / max * 100) : null, b = pct == null ? null : K.band(S, pct);
   const fails = rows.filter(r => r.fail), allApproved = ids.length > 0 && ids.every(id => per[id] && per[id].approved);
   const decision = !complete ? 'incomplete' : !fails.length ? 'pass' : fails.every(r => r.resitFailed) ? 'retain' : 'resit';

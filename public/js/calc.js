@@ -55,6 +55,7 @@ function student(st, subjects, stu, marks, section, cwm) {
     }
     rows.push(r);
   }
+  if (st.totalRound) got = Math.round(got + 1e-9);   // 3.0.7: 215.5 → 216 (the percentage and the grade come from the rounded total)
   const pct = max > 0 ? roundPct(st, got / max * 100) : null, b = pct == null ? null : band(st, pct);
   return { rows: rows.filter(r => !r.exempt), exempt: rows.filter(r => r.exempt).map(r => r.subject), total: { max, min, got, pct, grade: b && b.g, label: b && b.label,
     fail: pct == null ? false : (st.failRule === 'min' ? got < min : b.g === lowest(st).g) }, complete, any };

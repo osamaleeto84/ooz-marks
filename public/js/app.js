@@ -1,7 +1,7 @@
 /* Ooz Marks — students' results: principal dashboard, teachers' marks, class teachers' comments, review, approval, printing. */
 (function () {
 'use strict';
-const VERSION = '3.0.6';
+const VERSION = '3.0.7';
 const API_DEFAULT = 'https://ooz-marks.vercel.app';
 const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -169,6 +169,7 @@ const V = () => D._v29 || (D._v29 = OozV29Init({ D, t, E, ic, api, run, toast, $
 const W3 = () => D._v30 || (D._v30 = OozV30Init({ D, t, E, ic, api, run, toast, $, $$, dialog, render, load, ST, isAr, stageOf, confirmBox, tab, go, N: window.N, nameOf, termLabel, fileSafe, result, reloadMe, classSelect, isSys: () => isSys(), isPrincipal: () => isPrincipal(), reviewer: () => reviewer(), covers: c => covers(c), busy, errText, V: () => V() }));
 D.preSend = (s, c, studs) => W3().preSend(s, c, studs);
 const XT = () => D._xt || (D._xt = OozExtrasInit({ D, t, E, ic, api, run, toast, $, $$, dialog, render, load, ST, isAr, stageOf, confirmBox, errText, tab, classSelect, perm: { classWriter: c => classWriter(c), reviewer: () => reviewer(), isPrincipal: () => isPrincipal(), classBar: (c, w) => classBar(c, w), bindClassBar: (m, c) => bindClassBar(m, c) } }));
+// 3.0.7: option to round the total of marks to a whole number
 // 3.0.6: the principal writes the comments of a class that has no class teacher (final approval was locked)
 // 3.0.5: Android backups saved as .oozschool (the app refused .json), restore goes on if that copy can't be saved
 // 3.0.4: analysis — «تحصيل مادة»: one subject's achievement in each class and stage, PDF / Excel per subject
@@ -780,6 +781,7 @@ SCREENS.settings = async () => {
     arSettings(st) +
     '<section class="c pad col"><h2>' + t('قواعد الحساب', 'Calculation rules') + '</h2><b style="font-size:14px">' + t('متى تُعتبر المادة راسبة (باللون الأحمر)؟', 'When is a subject failed (shown red)?') + '</b>' + radio('fail', [['band', 'تحت ' + (bands[bands.length - 2] || { from: 40 }).from + '% (أقل تقدير في السلم)', 'Below ' + (bands[bands.length - 2] || { from: 40 }).from + '% (lowest grade)'], ['min', 'تحت الحد الأدنى للمادة (Min. Marks)', 'Below the subject’s Min. Marks']], st.failRule) +
     '<b style="font-size:14px">' + t('الكسور قبل تحديد التقدير', 'Rounding before grading') + '</b>' + radio('round', [['none', 'بدون تقريب (89.6% = A)', 'No rounding (89.6% = A)'], ['one', 'تقريب لرقم عشري واحد', 'One decimal'], ['whole', 'لأقرب رقم صحيح (89.6% = 90% = A*)', 'Whole number (89.6% = 90% = A*)']], st.rounding) +
+    '<b style="font-size:14px">' + t('مجموع الدرجات', 'Total of marks') + '</b><label class="check"><input type="checkbox" id="trd"' + (st.totalRound ? ' checked' : '') + '><span>' + t('تقريب المجموع لأقرب رقم صحيح (215.5 ← 216، و215.4 ← 215). النسبة والتقدير يُحسبان من المجموع بعد التقريب', 'Round the total to the nearest whole number (215.5 → 216, 215.4 → 215). The percentage and grade use the rounded total') + '</span></label>' +
     '<b style="font-size:14px">' + t('الغائب (Abs) — تظهر Abs مكان الدرجة في الشهادة', 'Absent (Abs) — the report shows Abs in place of the mark') + '</b>' + radio('abs', [['zero', 'تُحسب درجته صفراً في المجموع', 'Counts as zero in the total'], ['exclude', 'لا تُحسب المادة في مجموعه', 'Subject left out of the total']], st.absRule) + '</section>' +
     XT().settingsHtml(st) + V().settingsHtml(st) + W3().settingsHtml(st) +
     '<section class="c pad col"><h2>' + t('التعليقات', 'Comments') + '</h2><label class="check"><input type="checkbox" id="chk"' + (st.checkComments ? ' checked' : '') + '><span>' + t('تنبيه إذا تعارض التعليق مع الدرجات أو ذكر اسم طالب آخر', 'Warn when a comment contradicts the marks or names another student') + '</span></label><label class="check"><input type="checkbox" id="dup"' + (st.checkDuplicates ? ' checked' : '') + '><span>' + t('تنبيه إذا تكرر نفس التعليق لأكثر من طالب', 'Warn when the same comment is used twice') + '</span></label>' +
@@ -804,7 +806,7 @@ SCREENS.settings = async () => {
     $('#saveall', m).onclick = async () => {
       const bands = $$('[data-bg]', m).map((x, i) => ({ g: x.value.trim(), from: +($('[data-bf="' + i + '"]', m).value || 0), label: $('[data-bl="' + i + '"]', m).value.trim() }));
       const s = { schoolName: $('#sn', m).value, curriculum: $('#cu', m).value, footer: $('#ft', m).value, watermark: $('#wm', m).checked, departments: { kg: $('#dp-kg', m).value, primary: $('#dp-primary', m).value, lower: $('#dp-lower', m).value, secondary: $('#dp-secondary', m).value },
-        bands, failRule: ($('input[name=fail]:checked', m) || {}).value, rounding: ($('input[name=round]:checked', m) || {}).value, absRule: ($('input[name=abs]:checked', m) || {}).value,
+        bands, failRule: ($('input[name=fail]:checked', m) || {}).value, rounding: ($('input[name=round]:checked', m) || {}).value, totalRound: !!($('#trd', m) || {}).checked, absRule: ($('input[name=abs]:checked', m) || {}).value,
         ...XT().settingsRead(m), ...V().settingsRead(m), ...W3().settingsRead(m), checkComments: $('#chk', m).checked, checkDuplicates: $('#dup', m).checked, arComments: $('#arcm', m).value, commentBankAr: $('#bankar', m).value.split('\n').map(x => x.trim()).filter(Boolean), commentBank: $('#bank', m).value.split('\n').map(x => x.trim()).filter(Boolean),
         ar: { lines: [$('#al1', m).value, $('#al2', m).value], basmala: $('#abs', m).checked, color: $('#acol', m).value, stages: { kg: $('#ast-kg', m).value, primary: $('#ast-primary', m).value, lower: $('#ast-lower', m).value, secondary: $('#ast-secondary', m).value },
           bands: $$('[data-abl]', m).map((x, i) => ({ label: x.value.trim(), from: +($('[data-abf="' + i + '"]', m).value || 0) })).filter(x => x.label), signs: $('#asg', m).value.split('،').concat([]).join(',').split(',').map(x => x.trim()).filter(Boolean) } };

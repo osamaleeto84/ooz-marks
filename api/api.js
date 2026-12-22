@@ -138,6 +138,7 @@ function cleanSettings(b, old) {
   if (['band', 'min'].includes(b.failRule)) s.failRule = b.failRule;
   if (['none', 'one', 'whole'].includes(b.rounding)) s.rounding = b.rounding;
   if (['zero', 'exclude'].includes(b.absRule)) s.absRule = b.absRule;
+  if (b.totalRound != null) s.totalRound = !!b.totalRound;   // 3.0.7: the total of marks to the nearest whole number
   if (['zero', 'exclude'].includes(b.cwAbs)) s.cwAbs = b.cwAbs;
   if (Array.isArray(b.remarks)) s.remarks = cleanRemarks(b.remarks);
   if (b.checkComments != null) s.checkComments = !!b.checkComments;
